@@ -44,7 +44,8 @@ android {
     }
 
     composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.13"
+        // Обновлено до версии, совместимой с Kotlin 1.9.24
+        kotlinCompilerExtensionVersion = "1.5.14"
     }
 
     packaging {
