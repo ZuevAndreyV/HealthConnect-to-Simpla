@@ -24,8 +24,6 @@ class HealthConnectManager(private val context: Context) {
     val isAvailable: Boolean
         get() = HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
 
-    // ExerciseRoute не является Record, поэтому разрешение запрашивается только для ExerciseSessionRecord.
-    // Право READ_EXERCISE_ROUTES уже объявлено в AndroidManifest.xml и работает в связке с этим.
     val requiredPermissions = setOf(
         HealthPermission.getReadPermission(ExerciseSessionRecord::class),
         HealthPermission.getReadPermission(DistanceRecord::class),
@@ -37,7 +35,7 @@ class HealthConnectManager(private val context: Context) {
         if (!isAvailable) return@withContext emptyList()
 
         val endTime = Instant.now()
-        val startTime = endTime.minusSeconds(30L * 24 * 60 * 60) // Последние 30 дней
+        val startTime = endTime.minusSeconds(30L * 24 * 60 * 60)
 
         val request = ReadRecordsRequest(
             recordType = ExerciseSessionRecord::class,
