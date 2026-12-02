@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,35 +35,12 @@ class MainActivity : ComponentActivity() {
                 onResult = { granted ->
                     grantedPermissions = granted
                     if (granted.isEmpty()) {
-                        // Разрешения не выданы — предлагаем открыть настройки Health Connect
                         Toast.makeText(
                             this,
                             "Разрешения НЕ выданы. Открываю настройки Health Connect...",
                             Toast.LENGTH_LONG
                         ).show()
-                        try {
-                            val settingsIntent = Intent(
-                                "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"
-                            ).apply {
-                                setPackage("com.google.android.apps.healthdata")
-                                putExtra("androidx.health.extra.PERMISSIONS", healthConnectManager.requiredPermissions.toTypedArray())
-                            }
-                            startActivity(settingsIntent)
-                        } catch (e: Exception) {
-                            try {
-                                val fallbackIntent = Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("healthconnect://onboarding")
-                                ).apply { setPackage("com.google.android.apps.healthdata") }
-                                startActivity(fallbackIntent)
-                            } catch (e2: Exception) {
-                                Toast.makeText(
-                                    this,
-                                    "Откройте Health Connect вручную и выдайте разрешения нашему приложению.",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        }
+                        openHealthConnectSettings()
                     } else {
                         Toast.makeText(
                             this,
@@ -100,7 +78,7 @@ class MainActivity : ComponentActivity() {
                     } catch (e: Exception) {
                         Toast.makeText(
                             this,
-                            "Ошибка запуска: ${e.javaClass.simpleName} - ${e.message}",
+                            "Ошибка: ${e.message}",
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -108,6 +86,36 @@ class MainActivity : ComponentActivity() {
                 healthConnectManager = healthConnectManager,
                 simplaSender = simplaSender
             )
+        }
+    }
+
+    private fun openHealthConnectSettings() {
+        try {
+            // Способ 1: Прямой intent к Health Connect
+            val intent = Intent("androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE").apply {
+                setPackage("com.google.android.apps.healthdata")
+                putExtra("androidx.health.extra.PERMISSIONS", healthConnectManager.requiredPermissions.toTypedArray())
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            try {
+                // Способ 2: Через настройки приложения
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+                Toast.makeText(
+                    this,
+                    "Откройте 'Данные и доступ' в Health Connect и найдите наше приложение",
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (e2: Exception) {
+                Toast.makeText(
+                    this,
+                    "Откройте Health Connect вручную и выдайте разрешения",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 }
