@@ -1,6 +1,7 @@
 package com.example.healthconnectexporter.data
 
 import androidx.health.connect.client.records.ExerciseRoute
+import androidx.health.connect.client.units.Length
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -30,7 +31,7 @@ object GpxGenerator {
             builder.appendLine("      <trkpt lat=\"$lat\" lon=\"$lon\">")
             
             location.altitude?.let { alt ->
-                builder.appendLine("        <ele>${alt.getMeters()}</ele>")
+                builder.appendLine("        <ele>${alt.meters}</ele>")
             }
             
             builder.appendLine("        <time>$timeStr</time>")
