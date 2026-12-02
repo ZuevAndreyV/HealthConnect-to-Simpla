@@ -34,6 +34,6 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: HealthConnect-to-Simpla
+          path: app/build/outputs/apk/debug/HealthConnect-to-Simpla.apk
           retention-days: 7
