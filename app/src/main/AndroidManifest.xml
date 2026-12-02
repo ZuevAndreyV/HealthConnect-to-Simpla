@@ -37,15 +37,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- КРИТИЧНО: Health Connect требует эти intent-filter,
-                 иначе экран разрешений НЕ ОТКРЫВАЕТСЯ и возвращает 0 разрешений -->
+            <!-- Health Connect rationale - ОБЯЗАТЕЛЬНО для отображения в списке -->
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
-            </intent-filter>
-
-            <!-- Для Android 14+ (API 34) требуется второй вариант с префиксом -->
-            <intent-filter>
-                <action android:name="androidx.health.permission.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
 
         </activity>
