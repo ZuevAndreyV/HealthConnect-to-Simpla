@@ -21,6 +21,7 @@ fun MainScreen(
     grantedPermissions: Set<String>,
     onRequestInstall: () -> Unit,
     onRequestPermissions: () -> Unit,
+    onRequestOpenSettings: () -> Unit,
     healthConnectManager: HealthConnectManager,
     simplaSender: SimplaSender
 ) {
@@ -40,78 +41,92 @@ fun MainScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            if (sdkStatus == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Требуется обновление", style = MaterialTheme.typography.titleMedium)
-                        Text("Приложение Health Connect установлено, но требует обновления.")
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(onClick = onRequestInstall) {
-                            Text("Обновить Health Connect")
-                        }
-                    }
-                }
-            } else if (sdkStatus == HealthConnectClient.SDK_UNAVAILABLE) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Health Connect не установлен", style = MaterialTheme.typography.titleMedium)
-                        Text("Для работы приложения необходимо установить приложение Health Connect от Google.")
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(onClick = onRequestInstall) {
-                            Text("Установить Health Connect")
-                        }
-                    }
-                }
-            } else {
-                val allPermissionsGranted = healthConnectManager.requiredPermissions.all { it in grantedPermissions }
-                
-                if (!allPermissionsGranted) {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            when (sdkStatus) {
+                HealthConnectClient.SDK_UNAVAILABLE -> {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Требуется доступ к данным", style = MaterialTheme.typography.titleMedium)
-                            Text("Статус SDK: Доступен. Приложению нужен доступ к тренировкам и GPS-маршрутам.")
+                            Text("Health Connect не установлен", style = MaterialTheme.typography.titleMedium)
+                            Text("Установите приложение 'Здоровье и спорт' от Google.")
                             Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = onRequestPermissions) {
-                                Text("Запросить разрешения")
+                            Button(onClick = onRequestInstall) {
+                                Text("Установить Health Connect")
                             }
                         }
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Последние тренировки", style = MaterialTheme.typography.titleLarge)
-                        Button(onClick = {
-                            scope.launch {
-                                isLoading = true
-                                workouts = healthConnectManager.getRecentWorkouts()
-                                isLoading = false
+                }
+                HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text("Требуется обновление", style = MaterialTheme.typography.titleMedium)
+                            Text("Обновите 'Здоровье и спорт' в Play Store.")
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = onRequestInstall) {
+                                Text("Обновить Health Connect")
                             }
-                        }) {
-                            Text("Обновить")
                         }
                     }
+                }
+                else -> {
+                    val allPermissionsGranted = healthConnectManager.requiredPermissions.all { it in grantedPermissions }
 
-                    if (isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-                    } else if (workouts.isEmpty()) {
-                        Text("Нет данных. Нажмите 'Обновить' или добавьте тренировку в Health Connect.")
+                    if (!allPermissionsGranted) {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text("Требуется доступ к данным", style = MaterialTheme.typography.titleMedium)
+                                Text("Статус SDK: Доступен. Нажмите кнопку ниже для выдачи разрешений.")
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(
+                                    onClick = onRequestPermissions,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Запросить разрешения")
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = onRequestOpenSettings,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Открыть настройки Health Connect вручную")
+                                }
+                            }
+                        }
                     } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(workouts) { workout ->
-                                WorkoutItem(
-                                    workout = workout,
-                                    onTestExport = { format ->
-                                        simplaSender.sendTestToSimpla(
-                                            workout.id,
-                                            format,
-                                            workout.exerciseType,
-                                            workout.startTimeMillis
-                                        )
-                                    }
-                                )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Последние тренировки", style = MaterialTheme.typography.titleLarge)
+                            Button(onClick = {
+                                scope.launch {
+                                    isLoading = true
+                                    workouts = healthConnectManager.getRecentWorkouts()
+                                    isLoading = false
+                                }
+                            }) {
+                                Text("Обновить")
+                            }
+                        }
+
+                        if (isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+                        } else if (workouts.isEmpty()) {
+                            Text("Нет данных. Нажмите 'Обновить' или добавьте тренировку в Health Connect.")
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(workouts) { workout ->
+                                    WorkoutItem(
+                                        workout = workout,
+                                        onTestExport = { format ->
+                                            simplaSender.sendTestToSimpla(
+                                                workout.id,
+                                                format,
+                                                workout.exerciseType,
+                                                workout.startTimeMillis
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -138,7 +153,7 @@ fun WorkoutItem(
             Spacer(modifier = Modifier.height(8.dp))
             Text("ID: ${workout.id}", style = MaterialTheme.typography.bodySmall)
             Text("GPS-трек: ${if (workout.hasRoute) "Да" else "Нет"}", style = MaterialTheme.typography.bodySmall)
-            
+
             Spacer(modifier = Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onTestExport("GPX") }, modifier = Modifier.weight(1f)) {
