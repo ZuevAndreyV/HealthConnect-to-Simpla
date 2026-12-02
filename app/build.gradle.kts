@@ -65,8 +65,8 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     
-    // Health Connect Client (стабильная версия 1.0.0, совместимая с compileSdk 34 и AGP 8.3.2)
-    implementation("androidx.health.connect:connect-client:1.0.0")
+    // Health Connect Client (версия 1.1.0-alpha07 совместима с compileSdk 34 и AGP 8.3.2)
+    implementation("androidx.health.connect:connect-client:1.1.0-alpha07")
     
     // Navigation для Compose
     implementation("androidx.navigation:navigation-compose:2.7.7")
