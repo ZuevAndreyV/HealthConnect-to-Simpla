@@ -30,7 +30,7 @@ object GpxGenerator {
             
             builder.appendLine("      <trkpt lat=\"$lat\" lon=\"$lon\">")
             
-            // Правильное свойство для получения метров в Kotlin: .inMeters
+            // Правильное свойство для получения метров в этой версии: .inMeters
             val altMeters = location.altitude?.inMeters
             if (altMeters != null) {
                 builder.appendLine("        <ele>$altMeters</ele>")
