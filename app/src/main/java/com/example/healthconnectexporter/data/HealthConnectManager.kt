@@ -18,17 +18,19 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class HealthConnectManager(private val context: Context) {
-    
+
     private val healthConnectClient by lazy { HealthConnectClient.getOrCreate(context) }
 
     val isAvailable: Boolean
         get() = HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
 
-    val requiredPermissions = setOf(
+    val requiredPermissions: Set<String> = setOf(
         HealthPermission.getReadPermission(ExerciseSessionRecord::class),
         HealthPermission.getReadPermission(DistanceRecord::class),
         HealthPermission.getReadPermission(HeartRateRecord::class),
-        HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class)
+        HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
+        // ExerciseRoute НЕ является Record, поэтому его разрешение добавляем как строку
+        "android.permission.health.READ_EXERCISE_ROUTES"
     )
 
     suspend fun getRecentWorkouts(limit: Int = 10): List<WorkoutSummary> = withContext(Dispatchers.IO) {
@@ -66,7 +68,7 @@ class HealthConnectManager(private val context: Context) {
         try {
             val response = healthConnectClient.readRecord(ExerciseSessionRecord::class, workoutId)
             val record = response.record
-            return@withContext when (val routeResult = record.exerciseRouteResult) {
+            when (val routeResult = record.exerciseRouteResult) {
                 is ExerciseRouteResult.Data -> routeResult.exerciseRoute
                 else -> null
             }
