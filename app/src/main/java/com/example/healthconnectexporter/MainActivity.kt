@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         
         healthConnectManager = HealthConnectManager(this)
-        simplaSender = SimplaSender(this)
+        simplaSender = SimplaSender(this, healthConnectManager)
 
         setContent {
             var grantedPermissions by remember { mutableStateOf(setOf<String>()) }
