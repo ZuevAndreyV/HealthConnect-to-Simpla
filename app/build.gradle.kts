@@ -52,6 +52,15 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    // ПЕРЕИМЕНОВАНИЕ ВЫХОДНОГО APK
+    applicationVariants.all {
+        val variant = this
+        variant.outputs.all {
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
+                "HealthConnect-to-Simpla.apk"
+        }
+    }
 }
 
 dependencies {
