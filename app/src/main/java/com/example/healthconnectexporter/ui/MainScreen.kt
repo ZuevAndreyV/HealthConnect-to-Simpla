@@ -40,12 +40,11 @@ fun MainScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Блок диагностики статуса SDK
             if (sdkStatus == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("Требуется обновление", style = MaterialTheme.typography.titleMedium)
-                        Text("Приложение Health Connect установлено, но требует обновления для работы с API.")
+                        Text("Приложение Health Connect установлено, но требует обновления.")
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(onClick = onRequestInstall) {
                             Text("Обновить Health Connect")
@@ -105,7 +104,12 @@ fun MainScreen(
                                 WorkoutItem(
                                     workout = workout,
                                     onTestExport = { format ->
-                                        simplaSender.sendTestToSimpla(workout.id, format)
+                                        simplaSender.sendTestToSimpla(
+                                            workout.id,
+                                            format,
+                                            workout.exerciseType,
+                                            workout.startTimeMillis
+                                        )
                                     }
                                 )
                             }
@@ -133,7 +137,7 @@ fun WorkoutItem(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text("ID: ${workout.id}", style = MaterialTheme.typography.bodySmall)
-            Text("GPS-трек: ${if (workout.hasRoute) "Да" else "Нет (или не проверено)"}", style = MaterialTheme.typography.bodySmall)
+            Text("GPS-трек: ${if (workout.hasRoute) "Да" else "Нет"}", style = MaterialTheme.typography.bodySmall)
             
             Spacer(modifier = Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
