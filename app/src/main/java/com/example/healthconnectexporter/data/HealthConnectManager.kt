@@ -25,11 +25,11 @@ class HealthConnectManager(private val context: Context) {
         get() = HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
 
     val requiredPermissions = setOf(
-        HealthPermission.createReadPermission(ExerciseSessionRecord::class),
-        HealthPermission.createReadPermission(DistanceRecord::class),
-        HealthPermission.createReadPermission(HeartRateRecord::class),
-        HealthPermission.createReadPermission(ActiveCaloriesBurnedRecord::class),
-        HealthPermission.createReadPermission(ExerciseRoute::class)
+        HealthPermission.getReadPermission(ExerciseSessionRecord::class),
+        HealthPermission.getReadPermission(DistanceRecord::class),
+        HealthPermission.getReadPermission(HeartRateRecord::class),
+        HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
+        HealthPermission.getReadPermission(ExerciseRoute::class)
     )
 
     suspend fun getRecentWorkouts(limit: Int = 10): List<WorkoutSummary> = withContext(Dispatchers.IO) {
@@ -68,7 +68,7 @@ class HealthConnectManager(private val context: Context) {
             val response = healthConnectClient.readRecord(ExerciseSessionRecord::class, workoutId)
             val record = response.record
             return@withContext when (val routeResult = record.exerciseRouteResult) {
-                is ExerciseRouteResult.Data -> routeResult.route
+                is ExerciseRouteResult.Data -> routeResult.exerciseRoute
                 else -> null
             }
         } catch (e: Exception) {
