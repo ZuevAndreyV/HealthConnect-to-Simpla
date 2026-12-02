@@ -6,6 +6,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseRoute
+import androidx.health.connect.client.records.ExerciseRouteResult
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -46,13 +47,32 @@ class HealthConnectManager(private val context: Context) {
 
         val response = healthConnectClient.readRecords(request)
         response.records.map { record ->
+            val hasRoute = when (record.exerciseRouteResult) {
+                is ExerciseRouteResult.Data -> true
+                else -> false
+            }
             WorkoutSummary(
                 id = record.metadata.id,
                 startTime = record.startTime.atZone(ZoneId.systemDefault())
                     .format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")),
                 exerciseType = record.title ?: "Тренировка (тип ${record.exerciseType})",
-                hasRoute = false // TODO: Отдельный запрос к ExerciseRoute для проверки наличия GPS
+                hasRoute = hasRoute,
+                startTimeMillis = record.startTime.toEpochMilli()
             )
+        }
+    }
+
+    suspend fun getWorkoutRoute(workoutId: String): ExerciseRoute? = withContext(Dispatchers.IO) {
+        if (!isAvailable) return@withContext null
+        try {
+            val response = healthConnectClient.readRecord(ExerciseSessionRecord::class, workoutId)
+            val record = response.record
+            return@withContext when (val routeResult = record.exerciseRouteResult) {
+                is ExerciseRouteResult.Data -> routeResult.route
+                else -> null
+            }
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -60,6 +80,7 @@ class HealthConnectManager(private val context: Context) {
         val id: String,
         val startTime: String,
         val exerciseType: String,
-        val hasRoute: Boolean
+        val hasRoute: Boolean,
+        val startTimeMillis: Long
     )
 }
