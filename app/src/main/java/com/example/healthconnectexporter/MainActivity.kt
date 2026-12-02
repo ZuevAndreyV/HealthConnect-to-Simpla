@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,13 +21,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Инициализируем Health Connect Client - это регистрирует приложение в системе
         healthConnectManager = HealthConnectManager(this)
         simplaSender = SimplaSender(this, healthConnectManager)
 
+        // Принудительно инициализируем клиент, чтобы приложение появилось в Health Connect
+        val sdkStatus = HealthConnectClient.getSdkStatus(this)
+        if (sdkStatus == HealthConnectClient.SDK_AVAILABLE) {
+            try {
+                HealthConnectClient.getOrCreate(this)
+            } catch (e: Exception) {
+                // Игнорируем ошибки инициализации
+            }
+        }
+
         setContent {
             var grantedPermissions by remember { mutableStateOf(setOf<String>()) }
-
-            val sdkStatus = HealthConnectClient.getSdkStatus(this)
 
             val healthConnectPermissionLauncher = rememberLauncherForActivityResult(
                 contract = androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
@@ -37,10 +45,9 @@ class MainActivity : ComponentActivity() {
                     if (granted.isEmpty()) {
                         Toast.makeText(
                             this,
-                            "Разрешения НЕ выданы. Открываю настройки Health Connect...",
+                            "Разрешения не выданы. Попробуйте открыть Health Connect вручную.",
                             Toast.LENGTH_LONG
                         ).show()
-                        openHealthConnectSettings()
                     } else {
                         Toast.makeText(
                             this,
@@ -86,36 +93,6 @@ class MainActivity : ComponentActivity() {
                 healthConnectManager = healthConnectManager,
                 simplaSender = simplaSender
             )
-        }
-    }
-
-    private fun openHealthConnectSettings() {
-        try {
-            // Способ 1: Прямой intent к Health Connect
-            val intent = Intent("androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE").apply {
-                setPackage("com.google.android.apps.healthdata")
-                putExtra("androidx.health.extra.PERMISSIONS", healthConnectManager.requiredPermissions.toTypedArray())
-            }
-            startActivity(intent)
-        } catch (e: Exception) {
-            try {
-                // Способ 2: Через настройки приложения
-                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:$packageName")
-                }
-                startActivity(intent)
-                Toast.makeText(
-                    this,
-                    "Откройте 'Данные и доступ' в Health Connect и найдите наше приложение",
-                    Toast.LENGTH_LONG
-                ).show()
-            } catch (e2: Exception) {
-                Toast.makeText(
-                    this,
-                    "Откройте Health Connect вручную и выдайте разрешения",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
         }
     }
 }
