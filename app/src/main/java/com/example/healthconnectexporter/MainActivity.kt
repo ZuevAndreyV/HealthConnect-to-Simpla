@@ -21,22 +21,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Инициализируем Health Connect Client - это регистрирует приложение в системе
         healthConnectManager = HealthConnectManager(this)
         simplaSender = SimplaSender(this, healthConnectManager)
 
-        // Принудительно инициализируем клиент, чтобы приложение появилось в Health Connect
-        val sdkStatus = HealthConnectClient.getSdkStatus(this)
-        if (sdkStatus == HealthConnectClient.SDK_AVAILABLE) {
-            try {
+        // ВАЖНО: Принудительно инициализируем HealthConnectClient при каждом запуске.
+        // Без этого Health Connect не увидит приложение в списке "Данные и доступ".
+        try {
+            val status = HealthConnectClient.getSdkStatus(this)
+            if (status == HealthConnectClient.SDK_AVAILABLE ||
+                status == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) {
                 HealthConnectClient.getOrCreate(this)
-            } catch (e: Exception) {
-                // Игнорируем ошибки инициализации
             }
+        } catch (e: Exception) {
+            // Игнорируем — это нормально, если Health Connect ещё не полностью настроен
         }
 
         setContent {
             var grantedPermissions by remember { mutableStateOf(setOf<String>()) }
+            val sdkStatus = HealthConnectClient.getSdkStatus(this)
 
             val healthConnectPermissionLauncher = rememberLauncherForActivityResult(
                 contract = androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
@@ -45,9 +47,10 @@ class MainActivity : ComponentActivity() {
                     if (granted.isEmpty()) {
                         Toast.makeText(
                             this,
-                            "Разрешения не выданы. Попробуйте открыть Health Connect вручную.",
+                            "Разрешения не выданы. Открываю настройки Health Connect...",
                             Toast.LENGTH_LONG
                         ).show()
+                        openHealthConnectSettings()
                     } else {
                         Toast.makeText(
                             this,
@@ -85,14 +88,51 @@ class MainActivity : ComponentActivity() {
                     } catch (e: Exception) {
                         Toast.makeText(
                             this,
-                            "Ошибка: ${e.message}",
+                            "Ошибка: ${e.javaClass.simpleName} - ${e.message}",
                             Toast.LENGTH_LONG
                         ).show()
+                        openHealthConnectSettings()
                     }
                 },
+                onRequestOpenSettings = { openHealthConnectSettings() },
                 healthConnectManager = healthConnectManager,
                 simplaSender = simplaSender
             )
+        }
+    }
+
+    private fun openHealthConnectSettings() {
+        // Пробуем открыть Health Connect напрямую
+        val candidates = listOf(
+            "com.google.android.apps.healthdata",
+            "com.samsung.android.healthconnect.controller"
+        )
+        for (pkg in candidates) {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setClassName(pkg, "$pkg.ui.PermissionsActivity")
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                startActivity(intent)
+                return
+            } catch (e: Exception) {
+                // Пробуем следующий пакет
+            }
+        }
+        // Если не получилось — открываем Play Store на Health Connect
+        try {
+            startActivity(
+                Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("market://details?id=com.google.android.apps.healthdata")
+                )
+            )
+        } catch (e: Exception) {
+            Toast.makeText(
+                this,
+                "Откройте 'Здоровье и спорт' вручную и найдите наше приложение",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 }
