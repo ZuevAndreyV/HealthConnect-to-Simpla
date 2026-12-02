@@ -20,21 +20,56 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        
+
         healthConnectManager = HealthConnectManager(this)
         simplaSender = SimplaSender(this, healthConnectManager)
 
         setContent {
             var grantedPermissions by remember { mutableStateOf(setOf<String>()) }
-            
-            // Получаем точный статус Health Connect на устройстве
+
             val sdkStatus = HealthConnectClient.getSdkStatus(this)
 
             val healthConnectPermissionLauncher = rememberLauncherForActivityResult(
                 contract = androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
                 onResult = { granted ->
                     grantedPermissions = granted
-                    Toast.makeText(this, "Успешно! Получено разрешений: ${granted.size}", Toast.LENGTH_SHORT).show()
+                    if (granted.isEmpty()) {
+                        // Разрешения не выданы — предлагаем открыть настройки Health Connect
+                        Toast.makeText(
+                            this,
+                            "Разрешения НЕ выданы. Открываю настройки Health Connect...",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        try {
+                            val settingsIntent = Intent(
+                                "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"
+                            ).apply {
+                                setPackage("com.google.android.apps.healthdata")
+                                putExtra("androidx.health.extra.PERMISSIONS", healthConnectManager.requiredPermissions.toTypedArray())
+                            }
+                            startActivity(settingsIntent)
+                        } catch (e: Exception) {
+                            try {
+                                val fallbackIntent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("healthconnect://onboarding")
+                                ).apply { setPackage("com.google.android.apps.healthdata") }
+                                startActivity(fallbackIntent)
+                            } catch (e2: Exception) {
+                                Toast.makeText(
+                                    this,
+                                    "Откройте Health Connect вручную и выдайте разрешения нашему приложению.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    } else {
+                        Toast.makeText(
+                            this,
+                            "Успешно! Получено разрешений: ${granted.size}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             )
 
@@ -43,25 +78,29 @@ class MainActivity : ComponentActivity() {
                 isHealthConnectAvailable = healthConnectManager.isAvailable,
                 grantedPermissions = grantedPermissions,
                 onRequestInstall = {
-                    val intent = Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("market://details?id=com.google.android.apps.healthdata")
-                    )
                     try {
-                        startActivity(intent)
+                        startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("market://details?id=com.google.android.apps.healthdata")
+                            )
+                        )
                     } catch (e: ActivityNotFoundException) {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")))
+                        startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")
+                            )
+                        )
                     }
                 },
                 onRequestPermissions = {
                     try {
-                        // Пытаемся открыть экран разрешений
                         healthConnectPermissionLauncher.launch(healthConnectManager.requiredPermissions)
                     } catch (e: Exception) {
-                        // Если экран не открылся, показываем точную ошибку
                         Toast.makeText(
-                            this, 
-                            "Ошибка запуска: ${e.javaClass.simpleName} - ${e.message}", 
+                            this,
+                            "Ошибка запуска: ${e.javaClass.simpleName} - ${e.message}",
                             Toast.LENGTH_LONG
                         ).show()
                     }
