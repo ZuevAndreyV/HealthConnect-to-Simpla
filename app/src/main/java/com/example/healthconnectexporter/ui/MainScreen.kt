@@ -91,7 +91,12 @@ fun MainScreen(
                                 WorkoutItem(
                                     workout = workout,
                                     onTestExport = { format ->
-                                        simplaSender.sendTestToSimpla(workout.id, format)
+                                        simplaSender.sendTestToSimpla(
+                                            workout.id, 
+                                            format, 
+                                            workout.exerciseType, 
+                                            workout.startTimeMillis
+                                        )
                                     }
                                 )
                             }
@@ -119,7 +124,7 @@ fun WorkoutItem(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text("ID: ${workout.id}", style = MaterialTheme.typography.bodySmall)
-            Text("GPS-трек: ${if (workout.hasRoute) "Да" else "Нет (или не проверено)"}", style = MaterialTheme.typography.bodySmall)
+            Text("GPS-трек: ${if (workout.hasRoute) "Да" else "Нет"}", style = MaterialTheme.typography.bodySmall)
             
             Spacer(modifier = Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
