@@ -3,7 +3,6 @@ package com.example.healthconnectexporter.data
 import android.content.Context
 import android.widget.Toast
 import androidx.health.connect.client.records.ExerciseRoute
-import androidx.health.connect.client.units.Length
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,7 +40,6 @@ class SimplaSender(
 
     private fun generateJson(route: ExerciseRoute, title: String, startTime: Long): String {
         val points = route.route.map { loc ->
-            // Правильное свойство: .inMeters
             """{"lat": ${loc.latitude}, "lon": ${loc.longitude}, "time": ${loc.time.toEpochMilli()}, "alt": ${loc.altitude?.inMeters}}"""
         }.joinToString(",\n")
         
