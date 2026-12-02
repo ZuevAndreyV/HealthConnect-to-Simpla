@@ -9,9 +9,10 @@
     <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />
 
-    <!-- Видимость пакетов -->
+    <!-- Видимость пакетов: Google Health Connect + Samsung Health + Simpla -->
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
+        <package android:name="com.samsung.android.healthconnect.controller" />
         <package android:name="com.simplerun.app" />
     </queries>
 
@@ -37,9 +38,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- КРИТИЧНО: Health Connect требует этот intent-filter для регистрации приложения -->
+            <!-- КРИТИЧНО для Android 13 и ниже: Health Connect показывает приложение
+                 в списке только если есть этот intent-filter -->
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <!-- КРИТИЧНО для Android 14+ (API 34): используется НОВОЕ имя действия
+                 с префиксом .permission. Без него приложение НЕ ПОЯВИТСЯ в списке -->
+            <intent-filter>
+                <action android:name="androidx.health.permission.ACTION_SHOW_PERMISSIONS_RATIONALE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
 
