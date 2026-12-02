@@ -2,13 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Разрешения Health Connect (только существующие в API) -->
+    <!-- Разрешения Health Connect -->
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
     <uses-permission android:name="android.permission.health.READ_EXERCISE_ROUTES" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />
 
-    <!-- Видимость пакетов для Health Connect и целевого приложения Simpla -->
+    <!-- Видимость пакетов -->
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
         <package android:name="com.simplerun.app" />
@@ -29,10 +30,24 @@
             android:name=".MainActivity"
             android:exported="true"
             android:theme="@style/Theme.HealthConnectToSimpla">
+
+            <!-- Launcher -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- КРИТИЧНО: Health Connect требует эти intent-filter,
+                 иначе экран разрешений НЕ ОТКРЫВАЕТСЯ и возвращает 0 разрешений -->
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+
+            <!-- Для Android 14+ (API 34) требуется второй вариант с префиксом -->
+            <intent-filter>
+                <action android:name="androidx.health.permission.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+
         </activity>
 
     </application>
