@@ -40,7 +40,7 @@ class SimplaSender(
 
     private fun generateJson(route: ExerciseRoute, title: String, startTime: Long): String {
         val points = route.route.map { loc ->
-            """{"lat": ${loc.latitude}, "lon": ${loc.longitude}, "time": ${loc.time.toEpochMilli()}, "alt": ${loc.altitude?.meters}}"""
+            """{"lat": ${loc.latitude}, "lon": ${loc.longitude}, "time": ${loc.time.toEpochMilli()}, "alt": ${loc.altitude?.getMeters()}}"""
         }.joinToString(",\n")
         
         return """
