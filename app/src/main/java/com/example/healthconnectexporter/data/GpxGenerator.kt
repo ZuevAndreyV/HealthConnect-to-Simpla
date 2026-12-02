@@ -30,7 +30,7 @@ object GpxGenerator {
             builder.appendLine("      <trkpt lat=\"$lat\" lon=\"$lon\">")
             
             location.altitude?.let { alt ->
-                builder.appendLine("        <ele>${alt.meters}</ele>")
+                builder.appendLine("        <ele>${alt.getMeters()}</ele>")
             }
             
             builder.appendLine("        <time>$timeStr</time>")
