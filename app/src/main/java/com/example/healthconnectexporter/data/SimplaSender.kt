@@ -2,6 +2,7 @@ package com.example.healthconnectexporter.data
 
 import android.content.Context
 import android.widget.Toast
+import androidx.health.connect.client.records.ExerciseRoute
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -12,10 +13,6 @@ class SimplaSender(
     private val healthConnectManager: HealthConnectManager
 ) {
 
-    /**
-     * Генерирует реальные данные (GPX/JSON) и показывает их в Toast.
-     * Механизм отправки в Simpla остается заглушкой до получения точного API/Intent.
-     */
     fun sendTestToSimpla(workoutId: String, format: String, workoutTitle: String, startTimeMillis: Long) {
         CoroutineScope(Dispatchers.IO).launch {
             val route = healthConnectManager.getWorkoutRoute(workoutId)
@@ -30,7 +27,6 @@ class SimplaSender(
                 "Маршрут (GPS) для этой тренировки не найден в Health Connect."
             }
 
-            // Возвращаемся в главный поток для показа Toast
             withContext(Dispatchers.Main) {
                 val preview = if (resultData.length > 300) resultData.take(300) + "\n..." else resultData
                 Toast.makeText(
@@ -44,7 +40,7 @@ class SimplaSender(
 
     private fun generateJson(route: ExerciseRoute, title: String, startTime: Long): String {
         val points = route.route.map { loc ->
-            """{"lat": ${loc.latitude}, "lon": ${loc.longitude}, "time": ${loc.time.toEpochMilli()}, "alt": ${loc.altitude?.getMeters()}}"""
+            """{"lat": ${loc.latitude}, "lon": ${loc.longitude}, "time": ${loc.time.toEpochMilli()}, "alt": ${loc.altitude?.meters}}"""
         }.joinToString(",\n")
         
         return """
