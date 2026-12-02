@@ -44,7 +44,6 @@ android {
     }
 
     composeOptions {
-        // Обновлено до версии, совместимой с Kotlin 1.9.24
         kotlinCompilerExtensionVersion = "1.5.14"
     }
 
@@ -66,8 +65,8 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     
-    // Health Connect Client (версия с поддержкой ExerciseRoute)
-    implementation("androidx.health.connect:connect-client:1.1.0-alpha07")
+    // Health Connect Client (стабильная версия 1.1.0)
+    implementation("androidx.health.connect:connect-client:1.1.0")
     
     // Navigation для Compose
     implementation("androidx.navigation:navigation-compose:2.7.7")
