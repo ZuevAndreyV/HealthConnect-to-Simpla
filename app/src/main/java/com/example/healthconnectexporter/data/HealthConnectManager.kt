@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
-import androidx.health.connect.client.records.CadenceRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ElevationGainedRecord
 import androidx.health.connect.client.records.ExerciseRoute
@@ -44,14 +43,12 @@ class HealthConnectManager(context: Context) {
         HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
         HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
         HealthPermission.getReadPermission(SpeedRecord::class),
-        HealthPermission.getReadPermission(CadenceRecord::class),
         HealthPermission.getReadPermission(PowerRecord::class),
         HealthPermission.getReadPermission(ElevationGainedRecord::class),
         HealthPermission.getReadPermission(StepsRecord::class),
         "android.permission.health.READ_EXERCISE_ROUTES",
     )
 
-    /** Единственный правильный способ узнать, что реально выдано. */
     suspend fun getGrantedPermissions(): Set<String> = withContext(Dispatchers.IO) {
         if (!isAvailable) return@withContext emptySet()
         healthConnectClient.permissionController.getGrantedPermissions()
@@ -115,6 +112,22 @@ class HealthConnectManager(context: Context) {
         }
     }
 
+    // ---------- Один маршрут (нужен SimplaSender) ----------
+
+    suspend fun getWorkoutRoute(workoutId: String): ExerciseRoute? = withContext(Dispatchers.IO) {
+        if (!isAvailable) return@withContext null
+        try {
+            val session = healthConnectClient
+                .readRecord(ExerciseSessionRecord::class, workoutId).record
+            when (val rr = session.exerciseRouteResult) {
+                is ExerciseRouteResult.Data -> rr.exerciseRoute
+                else -> null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     // ---------- Детали одной сессии ----------
 
     suspend fun getSessionDetails(sessionId: String): SessionDetails? = withContext(Dispatchers.IO) {
@@ -125,14 +138,12 @@ class HealthConnectManager(context: Context) {
             return@withContext null
         }
 
-        // Буфер ±2 мин: некоторые провайдеры пишут сэмплы за границами сессии
         val buf = Duration.ofMinutes(2)
         val start = session.startTime.minus(buf)
         val end = session.endTime.plus(buf)
 
         val hr = readAllOf(HeartRateRecord::class, start, end).flatMap { it.samples }
         val speed = readAllOf(SpeedRecord::class, start, end).flatMap { it.samples }
-        val cadence = readAllOf(CadenceRecord::class, start, end).flatMap { it.samples }
         val power = readAllOf(PowerRecord::class, start, end).flatMap { it.samples }
         val distance = readAllOf(DistanceRecord::class, start, end)
         val elev = readAllOf(ElevationGainedRecord::class, start, end)
@@ -156,9 +167,8 @@ class HealthConnectManager(context: Context) {
             heartRateAvg = hr.takeIf { it.isNotEmpty() }
                 ?.map { it.beatsPerMinute }?.average()?.toInt(),
             speedSamples = speed.size,
-            cadenceSamples = cadence.size,
-            cadenceAvg = cadence.takeIf { it.isNotEmpty() }
-                ?.map { it.cadence }?.average()?.toInt(),
+            cadenceSamples = 0,        // появится после апгрейда до 1.1.0
+            cadenceAvg = null,         // появится после апгрейда до 1.1.0
             powerSamples = power.size,
             distanceMeters = distance.sumOf { it.distance.inMeters },
             elevationGainMeters = elev.sumOf { it.elevation.inMeters },
