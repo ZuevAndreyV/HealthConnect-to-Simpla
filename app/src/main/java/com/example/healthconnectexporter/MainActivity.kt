@@ -39,7 +39,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             var grantedPermissions by remember { mutableStateOf(setOf<String>()) }
             val sdkStatus = HealthConnectClient.getSdkStatus(this)
+// внутри setContent { ... }
+var showExplorer by remember { mutableStateOf(false) }
 
+if (showExplorer) {
+    ExplorerScreen(
+        manager = healthConnectManager,
+        onBack = { showExplorer = false },
+    )
+} else {
+    MainScreen(
+        /* ... всё как было ... */
+        onOpenExplorer = { showExplorer = true },
+    )
+}
             val healthConnectPermissionLauncher = rememberLauncherForActivityResult(
                 contract = androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
                 onResult = { granted ->
