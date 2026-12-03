@@ -27,10 +27,9 @@ fun ExplorerScreen(
     var granted by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sessions by remember { mutableStateOf<List<WorkoutSummary>>(emptyList()) }
     var selected by remember { mutableStateOf<SessionDetails?>(null) }
-    var detailsLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    suspend fun reload() {
         loading = true
         error = null
         try {
@@ -42,6 +41,8 @@ fun ExplorerScreen(
         loading = false
     }
 
+    LaunchedEffect(Unit) { reload() }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -50,25 +51,26 @@ fun ExplorerScreen(
                     TextButton(onClick = onBack) { Text("←") }
                 },
                 actions = {
-                    TextButton(onClick = {
-                        scope.launch {
-                            loading = true
-                            granted = manager.getGrantedPermissions()
-                            sessions = manager.getRecentWorkouts(90, 100)
-                            loading = false
-                        }
-                    }) { Text("Обновить") }
+                    TextButton(onClick = { scope.launch { reload() } }) {
+                        Text("Обновить")
+                    }
                 }
             )
         }
     ) { pad ->
         when {
-            loading -> Box(Modifier.fillMaxSize().padding(pad), Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            error != null -> Box(Modifier.fillMaxSize().padding(pad), Alignment.Center) {
+            loading -> Box(
+                Modifier.fillMaxSize().padding(pad),
+                Alignment.Center
+            ) { CircularProgressIndicator() }
+
+            error != null -> Box(
+                Modifier.fillMaxSize().padding(pad),
+                Alignment.Center
+            ) {
                 Text("Ошибка: $error", color = MaterialTheme.colorScheme.error)
             }
+
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(pad),
                 contentPadding = PaddingValues(16.dp),
@@ -81,25 +83,38 @@ fun ExplorerScreen(
                     val missing = manager.requiredPermissions - granted
                     Text("Выдано: ${granted.size} / ${manager.requiredPermissions.size}")
                     if (missing.isEmpty()) {
-                        Text("✅ Все нужные разрешения выданы",
-                            color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "✅ Все нужные разрешения выданы",
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     } else {
-                        Text("⚠️ Не хватает ${missing.size}:", color = MaterialTheme.colorScheme.error)
-                        missing.forEach { Text("  • ${it.substringAfterLast('.')}", style = MaterialTheme.typography.bodySmall) }
+                        Text(
+                            "⚠️ Не хватает ${missing.size}:",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        missing.forEach {
+                            Text(
+                                "  • ${it.substringAfterLast('.')}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                 }
 
                 item {
                     SectionTitle("2. Тренировки в Health Connect (${sessions.size})")
                     if (sessions.isEmpty()) {
-                        Text("Пусто. См. блок «Если данных нет» ниже.")
+                        Text("Пусто. См. блок «Если данных нет» в чате.")
                     }
                 }
 
                 items(sessions, key = { it.id }) { s ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp)) {
-                            Text("${s.title} · ${s.startTime}", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "${s.title} · ${s.startTime}",
+                                style = MaterialTheme.typography.titleSmall
+                            )
                             Text(
                                 "source: ${s.dataOriginPackage}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -108,18 +123,15 @@ fun ExplorerScreen(
                             Spacer(Modifier.height(4.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Badge(if (s.hasRoute) "GPS ✓ (${s.routePointCount})" else "GPS ✗")
-                                Badge("${((s.endTimeMillis - s.startTimeMillis) / 60000)} мин")
+                                Badge("${(s.endTimeMillis - s.startTimeMillis) / 60000} мин")
                             }
                             Spacer(Modifier.height(8.dp))
                             OutlinedButton(
                                 onClick = {
                                     scope.launch {
-                                        detailsLoading = true
                                         selected = manager.getSessionDetails(s.id)
-                                        detailsLoading = false
                                     }
                                 },
-                                enabled = !detailsLoading,
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text("Показать детали") }
                         }
@@ -129,10 +141,10 @@ fun ExplorerScreen(
                 item {
                     SectionTitle("3. Что смотреть")
                     Text(
-                        "• Если source = com.google.android.apps.healthdata — данные пришли из Google Fit.\n" +
-                        "• Если GPS ✗ — либо провайдер не пишет маршруты в HC, либо не выдано READ_EXERCISE_ROUTES.\n" +
+                        "• source = com.google.android.apps.healthdata → данные пришли из Google Fit.\n" +
+                        "• GPS ✗ → либо провайдер не пишет маршруты в HC, либо не выдано READ_EXERCISE_ROUTES.\n" +
                         "• Откройте детали: видно, какие типы сэмплов реально есть в окне сессии.\n" +
-                        "• Если у двух тренировок от разных приложений данные дублируются — HC сам дедуплицирует, но иногда оставляет оба.",
+                        "• Дубликаты от разных приложений HC иногда оставляет — это важно знать.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -156,8 +168,13 @@ private fun Badge(text: String) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = MaterialTheme.shapes.small,
-    ) { Text(text, Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall) }
+    ) {
+        Text(
+            text,
+            Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall
+        )
+    }
 }
 
 @Composable
@@ -171,14 +188,23 @@ private fun SessionDetailsDialog(s: SessionDetails, onDismiss: () -> Unit) {
                 DetailRow("Источник", s.dataOriginPackage)
                 DetailRow("Начало", s.start.toString())
                 DetailRow("Конец", s.end.toString())
-                DetailRow("Длительность", "${(s.end.toEpochMilli() - s.start.toEpochMilli()) / 60000} мин")
+                DetailRow(
+                    "Длительность",
+                    "${(s.end.toEpochMilli() - s.start.toEpochMilli()) / 60000} мин"
+                )
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 DetailRow("Точек GPS", s.routePoints.size.toString())
-                DetailRow("Пульс", "${s.heartRateSamples} сэмплов" +
-                        (s.heartRateAvg?.let { ", ср $it bpm" } ?: ""))
+                DetailRow(
+                    "Пульс",
+                    "${s.heartRateSamples} сэмплов" +
+                        (s.heartRateAvg?.let { ", ср $it bpm" } ?: "")
+                )
                 DetailRow("Скорость", "${s.speedSamples} сэмплов")
-                DetailRow("Каденс", "${s.cadenceSamples} сэмплов" +
-                        (s.cadenceAvg?.let { ", ср $it spm" } ?: ""))
+                DetailRow(
+                    "Каденс",
+                    "${s.cadenceSamples} сэмплов" +
+                        (s.cadenceAvg?.let { ", ср $it spm" } ?: "")
+                )
                 DetailRow("Мощность", "${s.powerSamples} сэмплов")
                 DetailRow("Дистанция", "%.0f м".format(s.distanceMeters))
                 DetailRow("Набор высоты", "%.0f м".format(s.elevationGainMeters))
@@ -188,12 +214,18 @@ private fun SessionDetailsDialog(s: SessionDetails, onDismiss: () -> Unit) {
                 if (s.routePoints.isNotEmpty()) {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     Text("Первая точка:", style = MaterialTheme.typography.labelMedium)
-                    Text("${s.routePoints.first().latitude}, ${s.routePoints.first().longitude}",
-                        fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "${s.routePoints.first().latitude}, ${s.routePoints.first().longitude}",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Spacer(Modifier.height(4.dp))
                     Text("Последняя точка:", style = MaterialTheme.typography.labelMedium)
-                    Text("${s.routePoints.last().latitude}, ${s.routePoints.last().longitude}",
-                        fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "${s.routePoints.last().latitude}, ${s.routePoints.last().longitude}",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
         }
@@ -204,7 +236,10 @@ private fun SessionDetailsDialog(s: SessionDetails, onDismiss: () -> Unit) {
 private fun DetailRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-        Text(value, style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace
+        )
     }
 }
