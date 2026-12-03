@@ -24,7 +24,7 @@ fun MainScreen(
     onRequestOpenSettings: () -> Unit,
     healthConnectManager: HealthConnectManager,
     simplaSender: SimplaSender,
-    onOpenExplorer: () -> Unit,          // ← NEW
+    onOpenExplorer: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var workouts by remember { mutableStateOf<List<HealthConnectManager.WorkoutSummary>>(emptyList()) }
@@ -34,11 +34,11 @@ fun MainScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Health Connect -> Simpla") },
-                actions = {                                   // ← NEW
-                    TextButton(onClick = onOpenExplorer) {    // ← NEW
-                        Text("🔍 Explorer")                   // ← NEW
-                    }                                         // ← NEW
-                }                                             // ← NEW
+                actions = {
+                    TextButton(onClick = onOpenExplorer) {
+                        Text("🔍 Explorer")
+                    }
+                }
             )
         }
     ) { paddingValues ->
@@ -75,7 +75,8 @@ fun MainScreen(
                     }
                 }
                 else -> {
-                    val allPermissionsGranted = healthConnectManager.requiredPermissions.all { it in grantedPermissions }
+                    val allPermissionsGranted =
+                        healthConnectManager.requiredPermissions.all { it in grantedPermissions }
 
                     if (!allPermissionsGranted) {
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
@@ -129,7 +130,7 @@ fun MainScreen(
                                             simplaSender.sendTestToSimpla(
                                                 workout.id,
                                                 format,
-                                                workout.exerciseType,
+                                                workout.title,
                                                 workout.startTimeMillis
                                             )
                                         }
@@ -155,12 +156,21 @@ fun WorkoutItem(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(workout.exerciseType, style = MaterialTheme.typography.titleMedium)
-                Text(workout.startTime, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(workout.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    workout.startTime,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text("ID: ${workout.id}", style = MaterialTheme.typography.bodySmall)
-            Text("GPS-трек: ${if (workout.hasRoute) "Да" else "Нет"}", style = MaterialTheme.typography.bodySmall)
+            Text("Источник: ${workout.dataOriginPackage}", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "GPS-трек: " + if (workout.hasRoute)
+                    "Да (${workout.routePointCount} точек)" else "Нет",
+                style = MaterialTheme.typography.bodySmall
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
