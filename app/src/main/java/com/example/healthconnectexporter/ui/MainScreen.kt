@@ -23,7 +23,8 @@ fun MainScreen(
     onRequestPermissions: () -> Unit,
     onRequestOpenSettings: () -> Unit,
     healthConnectManager: HealthConnectManager,
-    simplaSender: SimplaSender
+    simplaSender: SimplaSender,
+    onOpenExplorer: () -> Unit,          // ← NEW
 ) {
     val scope = rememberCoroutineScope()
     var workouts by remember { mutableStateOf<List<HealthConnectManager.WorkoutSummary>>(emptyList()) }
@@ -31,7 +32,14 @@ fun MainScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Health Connect -> Simpla") })
+            TopAppBar(
+                title = { Text("Health Connect -> Simpla") },
+                actions = {                                   // ← NEW
+                    TextButton(onClick = onOpenExplorer) {    // ← NEW
+                        Text("🔍 Explorer")                   // ← NEW
+                    }                                         // ← NEW
+                }                                             // ← NEW
+            )
         }
     ) { paddingValues ->
         Column(
