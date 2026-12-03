@@ -3,7 +3,19 @@ package com.example.healthconnectexporter.data
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
-import androidx.health.connect.client.records.*
+import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.CadenceRecord
+import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ElevationGainedRecord
+import androidx.health.connect.client.records.ExerciseRoute
+import androidx.health.connect.client.records.ExerciseRouteResult
+import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.PowerRecord
+import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.SpeedRecord
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +28,6 @@ import kotlin.reflect.KClass
 
 class HealthConnectManager(context: Context) {
 
-    // applicationContext — чтобы не утащить Activity в долгоживущий объект
     private val appContext = context.applicationContext
     private val healthConnectClient by lazy { HealthConnectClient.getOrCreate(appContext) }
 
@@ -48,21 +59,21 @@ class HealthConnectManager(context: Context) {
 
     // ---------- Generic paginated read ----------
 
-    private suspend inline fun <reified T : Record> readAll(
-        recordType: KClass<T>,
+    private suspend fun <T : Record> readAllOf(
+        clazz: KClass<T>,
         start: Instant,
         end: Instant,
         pageSize: Int = 1000,
         maxPages: Int = 50,
     ): List<T> = withContext(Dispatchers.IO) {
-        if (!isAvailable) return@withContext emptyList()
+        if (!isAvailable) return@withContext emptyList<T>()
         val acc = mutableListOf<T>()
         var token: String? = null
         var pages = 0
         do {
             val response = healthConnectClient.readRecords(
                 ReadRecordsRequest(
-                    recordType = recordType,
+                    recordType = clazz,
                     timeRangeFilter = TimeRangeFilter.between(start, end),
                     pageSize = pageSize,
                     pageToken = token,
@@ -80,7 +91,7 @@ class HealthConnectManager(context: Context) {
     suspend fun getRecentWorkouts(days: Int = 30, limit: Int = 50): List<WorkoutSummary> {
         val end = Instant.now()
         val start = end.minus(Duration.ofDays(days.toLong()))
-        val sessions = readAll(ExerciseSessionRecord::class, start, end)
+        val sessions = readAllOf(ExerciseSessionRecord::class, start, end)
             .sortedByDescending { it.startTime }
             .take(limit)
 
@@ -114,22 +125,22 @@ class HealthConnectManager(context: Context) {
             return@withContext null
         }
 
-        // Буфер: некоторые провайдеры пишут сэмплы на несколько секунд за пределами сессии
+        // Буфер ±2 мин: некоторые провайдеры пишут сэмплы за границами сессии
         val buf = Duration.ofMinutes(2)
         val start = session.startTime.minus(buf)
         val end = session.endTime.plus(buf)
 
-        val hr = readAll(HeartRateRecord::class, start, end).flatMap { it.samples }
-        val speed = readAll(SpeedRecord::class, start, end).flatMap { it.samples }
-        val cadence = readAll(CadenceRecord::class, start, end).flatMap { it.samples }
-        val power = readAll(PowerRecord::class, start, end).flatMap { it.samples }
-        val distance = readAll(DistanceRecord::class, start, end)
-        val elev = readAll(ElevationGainedRecord::class, start, end)
-        val activeCal = readAll(ActiveCaloriesBurnedRecord::class, start, end)
-        val totalCal = readAll(TotalCaloriesBurnedRecord::class, start, end)
-        val steps = readAll(StepsRecord::class, start, end)
+        val hr = readAllOf(HeartRateRecord::class, start, end).flatMap { it.samples }
+        val speed = readAllOf(SpeedRecord::class, start, end).flatMap { it.samples }
+        val cadence = readAllOf(CadenceRecord::class, start, end).flatMap { it.samples }
+        val power = readAllOf(PowerRecord::class, start, end).flatMap { it.samples }
+        val distance = readAllOf(DistanceRecord::class, start, end)
+        val elev = readAllOf(ElevationGainedRecord::class, start, end)
+        val activeCal = readAllOf(ActiveCaloriesBurnedRecord::class, start, end)
+        val totalCal = readAllOf(TotalCaloriesBurnedRecord::class, start, end)
+        val steps = readAllOf(StepsRecord::class, start, end)
 
-        val route = when (val rr = session.exerciseRouteResult) {
+        val route: ExerciseRoute? = when (val rr = session.exerciseRouteResult) {
             is ExerciseRouteResult.Data -> rr.exerciseRoute
             else -> null
         }
@@ -142,10 +153,12 @@ class HealthConnectManager(context: Context) {
             dataOriginPackage = session.metadata.dataOrigin.packageName,
             routePoints = route?.route ?: emptyList(),
             heartRateSamples = hr.size,
-            heartRateAvg = hr.takeIf { it.isNotEmpty() }?.map { it.beatsPerMinute }?.average()?.toInt(),
+            heartRateAvg = hr.takeIf { it.isNotEmpty() }
+                ?.map { it.beatsPerMinute }?.average()?.toInt(),
             speedSamples = speed.size,
             cadenceSamples = cadence.size,
-            cadenceAvg = cadence.takeIf { it.isNotEmpty() }?.map { it.cadence }?.average()?.toInt(),
+            cadenceAvg = cadence.takeIf { it.isNotEmpty() }
+                ?.map { it.cadence }?.average()?.toInt(),
             powerSamples = power.size,
             distanceMeters = distance.sumOf { it.distance.inMeters },
             elevationGainMeters = elev.sumOf { it.elevation.inMeters },
