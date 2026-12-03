@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Разрешения Health Connect -->
+    <!-- ===== Разрешения Health Connect (это единственный источник правды для SDK) ===== -->
     <uses-permission android:name="android.permission.health.READ_EXERCISE" />
     <uses-permission android:name="android.permission.health.READ_EXERCISE_ROUTES" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
@@ -15,11 +15,19 @@
     <uses-permission android:name="android.permission.health.READ_ELEVATION_GAINED" />
     <uses-permission android:name="android.permission.health.READ_STEPS" />
 
-    <!-- Видимость пакетов: Google Health Connect + Samsung Health + Simpla -->
+    <!-- Видимость пакетов (Android 11+) -->
     <queries>
+        <!-- Health Connect как отдельное приложение (Android 13 и ниже) -->
         <package android:name="com.google.android.apps.healthdata" />
         <package android:name="com.samsung.android.healthconnect.controller" />
+        <!-- Health Connect встроен в систему (Android 14+) -->
+        <package android:name="com.android.healthconnect.controller" />
+        <!-- Получатель выгрузки -->
         <package android:name="com.simplerun.app" />
+
+        <intent>
+            <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+        </intent>
     </queries>
 
     <application
@@ -33,32 +41,52 @@
         android:theme="@style/Theme.HealthConnectToSimpla"
         tools:targetApi="34">
 
+        <!-- Основное приложение: только launcher -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:theme="@style/Theme.HealthConnectToSimpla">
-
-            <!-- Launcher -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
 
-            <!-- КРИТИЧНО для Android 13 и ниже: Health Connect показывает приложение
-                 в списке только если есть этот intent-filter -->
+        <!--
+            Android 13 и ниже: экран объяснения разрешений.
+            ВАЖНО: здесь НЕ должно быть категории HEALTH_PERMISSIONS —
+            Health Connect запускает этот экран без неё.
+            Два фильтра: без категории (как в офиц. документации) и с DEFAULT
+            (на случай неявного startActivity).
+        -->
+        <activity
+            android:name=".PermissionsRationaleActivity"
+            android:exported="true"
+            android:theme="@style/Theme.HealthConnectToSimpla">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-
-            <!-- КРИТИЧНО для Android 14+ (API 34): используется НОВОЕ имя действия
-                 с префиксом .permission. Без него приложение НЕ ПОЯВИТСЯ в списке -->
-            <intent-filter>
-                <action android:name="androidx.health.permission.ACTION_SHOW_PERMISSIONS_RATIONALE" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-
         </activity>
+
+        <!--
+            Android 14+ (API 34): системный экран «Зачем приложению эти данные».
+            Именно это заменяет выдуманное действие
+            androidx.health.permission.ACTION_SHOW_PERMISSIONS_RATIONALE.
+        -->
+        <activity-alias
+            android:name=".ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".PermissionsRationaleActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
     </application>
 </manifest>
