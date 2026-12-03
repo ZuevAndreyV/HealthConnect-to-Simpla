@@ -21,6 +21,7 @@ fun MainScreen(
     grantedPermissions: Set<String>,
     onRequestInstall: () -> Unit,
     onRequestPermissions: () -> Unit,
+    onRequestRoutePermissions: () -> Unit,
     onRequestOpenSettings: () -> Unit,
     healthConnectManager: HealthConnectManager,
     simplaSender: SimplaSender,
@@ -29,15 +30,32 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     var workouts by remember { mutableStateOf<List<HealthConnectManager.WorkoutSummary>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val coreGranted = healthConnectManager.corePermissions.all { it in grantedPermissions }
+    val routeGranted = healthConnectManager.routePermissions.all { it in grantedPermissions }
+
+    suspend fun load() {
+        isLoading = true
+        error = null
+        try {
+            workouts = healthConnectManager.getRecentWorkouts()
+        } catch (e: Exception) {
+            error = "${e.javaClass.simpleName}: ${e.message}"
+        }
+        isLoading = false
+    }
+
+    LaunchedEffect(coreGranted) {
+        if (coreGranted) load()
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Health Connect -> Simpla") },
                 actions = {
-                    TextButton(onClick = onOpenExplorer) {
-                        Text("🔍 Explorer")
-                    }
+                    TextButton(onClick = onOpenExplorer) { Text("🔍 Explorer") }
                 }
             )
         }
@@ -51,79 +69,127 @@ fun MainScreen(
         ) {
             when (sdkStatus) {
                 HealthConnectClient.SDK_UNAVAILABLE -> {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        )
+                    ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Health Connect не установлен", style = MaterialTheme.typography.titleMedium)
-                            Text("Установите приложение 'Здоровье и спорт' от Google.")
+                            Text(
+                                "Health Connect недоступен",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                "На Android 13 и ниже установите приложение Health Connect " +
+                                    "(«Здоровье и спорт») от Google. На Android 14+ оно встроено в систему."
+                            )
                             Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = onRequestInstall) {
-                                Text("Установить Health Connect")
-                            }
+                            Button(onClick = onRequestInstall) { Text("Установить Health Connect") }
                         }
                     }
                 }
+
                 HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                        )
+                    ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text("Требуется обновление", style = MaterialTheme.typography.titleMedium)
-                            Text("Обновите 'Здоровье и спорт' в Play Store.")
+                            Text("Обновите Health Connect в Play Store и вернитесь в приложение.")
                             Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = onRequestInstall) {
-                                Text("Обновить Health Connect")
-                            }
+                            Button(onClick = onRequestInstall) { Text("Обновить Health Connect") }
                         }
                     }
                 }
-                else -> {
-                    val allPermissionsGranted =
-                        healthConnectManager.requiredPermissions.all { it in grantedPermissions }
 
-                    if (!allPermissionsGranted) {
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                else -> {
+                    if (!coreGranted) {
+                        val missing = healthConnectManager.corePermissions - grantedPermissions
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Text("Требуется доступ к данным", style = MaterialTheme.typography.titleMedium)
-                                Text("Статус SDK: Доступен. Нажмите кнопку ниже для выдачи разрешений.")
+                                Text(
+                                    "Требуется доступ к данным",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    "Health Connect доступен. Не хватает разрешений: " +
+                                        "${missing.size} из ${healthConnectManager.corePermissions.size}."
+                                )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Button(
                                     onClick = onRequestPermissions,
+                                    enabled = isHealthConnectAvailable,
                                     modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Запросить разрешения")
-                                }
+                                ) { Text("Запросить разрешения") }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 OutlinedButton(
                                     onClick = onRequestOpenSettings,
                                     modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Открыть настройки Health Connect вручную")
-                                }
+                                ) { Text("Открыть настройки Health Connect") }
                             }
                         }
                     } else {
+                        if (!routeGranted) {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                                )
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        "GPS-маршруты недоступны",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        "Тренировки читаются, но без GPS-трека. Разрешение на маршруты " +
+                                            "запрашивается отдельно."
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = onRequestRoutePermissions,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Разрешить чтение GPS-маршрутов") }
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Последние тренировки", style = MaterialTheme.typography.titleLarge)
-                            Button(onClick = {
-                                scope.launch {
-                                    isLoading = true
-                                    workouts = healthConnectManager.getRecentWorkouts()
-                                    isLoading = false
-                                }
-                            }) {
-                                Text("Обновить")
-                            }
+                            Button(
+                                enabled = !isLoading,
+                                onClick = { scope.launch { load() } }
+                            ) { Text("Обновить") }
                         }
 
-                        if (isLoading) {
-                            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-                        } else if (workouts.isEmpty()) {
-                            Text("Нет данных. Нажмите 'Обновить' или добавьте тренировку в Health Connect.")
-                        } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(workouts) { workout ->
+                        error?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error)
+                        }
+
+                        when {
+                            isLoading -> CircularProgressIndicator(
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            )
+
+                            workouts.isEmpty() -> Text(
+                                "Нет данных за последние 30 дней. Нажмите «Обновить» " +
+                                    "или проверьте Explorer — там видно источник данных."
+                            )
+
+                            else -> LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(workouts, key = { it.id }) { workout ->
                                     WorkoutItem(
                                         workout = workout,
                                         onTestExport = { format ->
@@ -148,7 +214,7 @@ fun MainScreen(
 @Composable
 fun WorkoutItem(
     workout: HealthConnectManager.WorkoutSummary,
-    onTestExport: (String) -> Unit
+    onTestExport: (String) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -167,8 +233,7 @@ fun WorkoutItem(
             Text("ID: ${workout.id}", style = MaterialTheme.typography.bodySmall)
             Text("Источник: ${workout.dataOriginPackage}", style = MaterialTheme.typography.bodySmall)
             Text(
-                "GPS-трек: " + if (workout.hasRoute)
-                    "Да (${workout.routePointCount} точек)" else "Нет",
+                "GPS-трек: " + if (workout.hasRoute) "Да (${workout.routePointCount} точек)" else "Нет",
                 style = MaterialTheme.typography.bodySmall
             )
 
