@@ -36,7 +36,8 @@ class HealthConnectManager(context: Context) {
     val sdkStatus: Int
         get() = HealthConnectClient.getSdkStatus(appContext)
 
-    val requiredPermissions: Set<String> = setOf(
+    /** Базовые разрешения: без них приложение бессмысленно. */
+    val corePermissions: Set<String> = setOf(
         HealthPermission.getReadPermission(ExerciseSessionRecord::class),
         HealthPermission.getReadPermission(DistanceRecord::class),
         HealthPermission.getReadPermission(HeartRateRecord::class),
@@ -46,12 +47,27 @@ class HealthConnectManager(context: Context) {
         HealthPermission.getReadPermission(PowerRecord::class),
         HealthPermission.getReadPermission(ElevationGainedRecord::class),
         HealthPermission.getReadPermission(StepsRecord::class),
+    )
+
+    /**
+     * Разрешение на GPS-маршрут. Запрашивается отдельным запросом:
+     * на части версий провайдера оно отсутствует, и общий запрос разрешений
+     * из-за него падает целиком.
+     */
+    val routePermissions: Set<String> = setOf(
         "android.permission.health.READ_EXERCISE_ROUTES",
     )
 
+    /** Полный набор — используется только для диагностики в Explorer. */
+    val requiredPermissions: Set<String> = corePermissions + routePermissions
+
     suspend fun getGrantedPermissions(): Set<String> = withContext(Dispatchers.IO) {
         if (!isAvailable) return@withContext emptySet()
-        healthConnectClient.permissionController.getGrantedPermissions()
+        try {
+            healthConnectClient.permissionController.getGrantedPermissions()
+        } catch (e: Exception) {
+            emptySet()
+        }
     }
 
     // ---------- Generic paginated read ----------
@@ -64,22 +80,31 @@ class HealthConnectManager(context: Context) {
         maxPages: Int = 50,
     ): List<T> = withContext(Dispatchers.IO) {
         if (!isAvailable) return@withContext emptyList<T>()
+
+        // Нет разрешения — нет данных, но и geen краша: не бросаем SecurityException.
+        val needed = HealthPermission.getReadPermission(clazz)
+        if (needed !in getGrantedPermissions()) return@withContext emptyList<T>()
+
         val acc = mutableListOf<T>()
         var token: String? = null
         var pages = 0
-        do {
-            val response = healthConnectClient.readRecords(
-                ReadRecordsRequest(
-                    recordType = clazz,
-                    timeRangeFilter = TimeRangeFilter.between(start, end),
-                    pageSize = pageSize,
-                    pageToken = token,
+        try {
+            do {
+                val response = healthConnectClient.readRecords(
+                    ReadRecordsRequest(
+                        recordType = clazz,
+                        timeRangeFilter = TimeRangeFilter.between(start, end),
+                        pageSize = pageSize,
+                        pageToken = token,
+                    )
                 )
-            )
-            acc += response.records
-            token = response.pageToken
-            pages++
-        } while (token != null && pages < maxPages)
+                acc += response.records
+                token = response.pageToken
+                pages++
+            } while (token != null && pages < maxPages)
+        } catch (e: SecurityException) {
+            return@withContext emptyList<T>()
+        }
         acc
     }
 
@@ -167,8 +192,8 @@ class HealthConnectManager(context: Context) {
             heartRateAvg = hr.takeIf { it.isNotEmpty() }
                 ?.map { it.beatsPerMinute }?.average()?.toInt(),
             speedSamples = speed.size,
-            cadenceSamples = 0,        // появится после апгрейда до 1.1.0
-            cadenceAvg = null,         // появится после апгрейда до 1.1.0
+            cadenceSamples = 0,        // появится после апгрейда клиента
+            cadenceAvg = null,         // появится после апгрейда клиента
             powerSamples = power.size,
             distanceMeters = distance.sumOf { it.distance.inMeters },
             elevationGainMeters = elev.sumOf { it.elevation.inMeters },
