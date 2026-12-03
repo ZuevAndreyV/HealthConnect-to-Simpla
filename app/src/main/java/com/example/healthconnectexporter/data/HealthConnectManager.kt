@@ -24,15 +24,19 @@ class HealthConnectManager(private val context: Context) {
     val isAvailable: Boolean
         get() = HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
 
-    val requiredPermissions: Set<String> = setOf(
-        HealthPermission.getReadPermission(ExerciseSessionRecord::class),
-        HealthPermission.getReadPermission(DistanceRecord::class),
-        HealthPermission.getReadPermission(HeartRateRecord::class),
-        HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
-        // ExerciseRoute НЕ является Record, поэтому его разрешение добавляем как строку
-        "android.permission.health.READ_EXERCISE_ROUTES"
-    )
-
+   val requiredPermissions: Set<String> = setOf(
+    HealthPermission.getReadPermission(ExerciseSessionRecord::class),
+    HealthPermission.getReadPermission(DistanceRecord::class),
+    HealthPermission.getReadPermission(HeartRateRecord::class),
+    HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
+    HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
+    HealthPermission.getReadPermission(SpeedRecord::class),
+    HealthPermission.getReadPermission(CadenceRecord::class),
+    HealthPermission.getReadPermission(PowerRecord::class),
+    HealthPermission.getReadPermission(ElevationGainedRecord::class),
+    HealthPermission.getReadPermission(StepsRecord::class),
+    "android.permission.health.READ_EXERCISE_ROUTES",
+)
     suspend fun getRecentWorkouts(limit: Int = 10): List<WorkoutSummary> = withContext(Dispatchers.IO) {
         if (!isAvailable) return@withContext emptyList()
 
