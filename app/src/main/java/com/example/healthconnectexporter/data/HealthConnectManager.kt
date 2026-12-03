@@ -3,89 +3,189 @@ package com.example.healthconnectexporter.data
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
-import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
-import androidx.health.connect.client.records.DistanceRecord
-import androidx.health.connect.client.records.ExerciseRoute
-import androidx.health.connect.client.records.ExerciseRouteResult
-import androidx.health.connect.client.records.ExerciseSessionRecord
-import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.*
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.reflect.KClass
 
-class HealthConnectManager(private val context: Context) {
+class HealthConnectManager(context: Context) {
 
-    private val healthConnectClient by lazy { HealthConnectClient.getOrCreate(context) }
+    // applicationContext — чтобы не утащить Activity в долгоживущий объект
+    private val appContext = context.applicationContext
+    private val healthConnectClient by lazy { HealthConnectClient.getOrCreate(appContext) }
 
     val isAvailable: Boolean
-        get() = HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
+        get() = HealthConnectClient.getSdkStatus(appContext) == HealthConnectClient.SDK_AVAILABLE
 
-   val requiredPermissions: Set<String> = setOf(
-    HealthPermission.getReadPermission(ExerciseSessionRecord::class),
-    HealthPermission.getReadPermission(DistanceRecord::class),
-    HealthPermission.getReadPermission(HeartRateRecord::class),
-    HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
-    HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
-    HealthPermission.getReadPermission(SpeedRecord::class),
-    HealthPermission.getReadPermission(CadenceRecord::class),
-    HealthPermission.getReadPermission(PowerRecord::class),
-    HealthPermission.getReadPermission(ElevationGainedRecord::class),
-    HealthPermission.getReadPermission(StepsRecord::class),
-    "android.permission.health.READ_EXERCISE_ROUTES",
-)
-    suspend fun getRecentWorkouts(limit: Int = 10): List<WorkoutSummary> = withContext(Dispatchers.IO) {
+    val sdkStatus: Int
+        get() = HealthConnectClient.getSdkStatus(appContext)
+
+    val requiredPermissions: Set<String> = setOf(
+        HealthPermission.getReadPermission(ExerciseSessionRecord::class),
+        HealthPermission.getReadPermission(DistanceRecord::class),
+        HealthPermission.getReadPermission(HeartRateRecord::class),
+        HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
+        HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
+        HealthPermission.getReadPermission(SpeedRecord::class),
+        HealthPermission.getReadPermission(CadenceRecord::class),
+        HealthPermission.getReadPermission(PowerRecord::class),
+        HealthPermission.getReadPermission(ElevationGainedRecord::class),
+        HealthPermission.getReadPermission(StepsRecord::class),
+        "android.permission.health.READ_EXERCISE_ROUTES",
+    )
+
+    /** Единственный правильный способ узнать, что реально выдано. */
+    suspend fun getGrantedPermissions(): Set<String> = withContext(Dispatchers.IO) {
+        if (!isAvailable) return@withContext emptySet()
+        healthConnectClient.permissionController.getGrantedPermissions()
+    }
+
+    // ---------- Generic paginated read ----------
+
+    private suspend inline fun <reified T : Record> readAll(
+        recordType: KClass<T>,
+        start: Instant,
+        end: Instant,
+        pageSize: Int = 1000,
+        maxPages: Int = 50,
+    ): List<T> = withContext(Dispatchers.IO) {
         if (!isAvailable) return@withContext emptyList()
+        val acc = mutableListOf<T>()
+        var token: String? = null
+        var pages = 0
+        do {
+            val response = healthConnectClient.readRecords(
+                ReadRecordsRequest(
+                    recordType = recordType,
+                    timeRangeFilter = TimeRangeFilter.between(start, end),
+                    pageSize = pageSize,
+                    pageToken = token,
+                )
+            )
+            acc += response.records
+            token = response.pageToken
+            pages++
+        } while (token != null && pages < maxPages)
+        acc
+    }
 
-        val endTime = Instant.now()
-        val startTime = endTime.minusSeconds(30L * 24 * 60 * 60)
+    // ---------- Список тренировок ----------
 
-        val request = ReadRecordsRequest(
-            recordType = ExerciseSessionRecord::class,
-            timeRangeFilter = TimeRangeFilter.between(startTime, endTime),
-            ascendingOrder = false,
-            pageSize = limit
-        )
+    suspend fun getRecentWorkouts(days: Int = 30, limit: Int = 50): List<WorkoutSummary> {
+        val end = Instant.now()
+        val start = end.minus(Duration.ofDays(days.toLong()))
+        val sessions = readAll(ExerciseSessionRecord::class, start, end)
+            .sortedByDescending { it.startTime }
+            .take(limit)
 
-        val response = healthConnectClient.readRecords(request)
-        response.records.map { record ->
-            val hasRoute = when (record.exerciseRouteResult) {
-                is ExerciseRouteResult.Data -> true
-                else -> false
+        return sessions.map { r ->
+            val routeSize = when (val rr = r.exerciseRouteResult) {
+                is ExerciseRouteResult.Data -> rr.exerciseRoute.route.size
+                else -> 0
             }
             WorkoutSummary(
-                id = record.metadata.id,
-                startTime = record.startTime.atZone(ZoneId.systemDefault())
+                id = r.metadata.id,
+                title = r.title ?: "Тренировка (тип ${r.exerciseType})",
+                exerciseType = r.exerciseType,
+                startTime = r.startTime.atZone(ZoneId.systemDefault())
                     .format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")),
-                exerciseType = record.title ?: "Тренировка (тип ${record.exerciseType})",
-                hasRoute = hasRoute,
-                startTimeMillis = record.startTime.toEpochMilli()
+                startTimeMillis = r.startTime.toEpochMilli(),
+                endTimeMillis = r.endTime.toEpochMilli(),
+                hasRoute = routeSize > 0,
+                routePointCount = routeSize,
+                dataOriginPackage = r.metadata.dataOrigin.packageName,
             )
         }
     }
 
-    suspend fun getWorkoutRoute(workoutId: String): ExerciseRoute? = withContext(Dispatchers.IO) {
+    // ---------- Детали одной сессии ----------
+
+    suspend fun getSessionDetails(sessionId: String): SessionDetails? = withContext(Dispatchers.IO) {
         if (!isAvailable) return@withContext null
-        try {
-            val response = healthConnectClient.readRecord(ExerciseSessionRecord::class, workoutId)
-            val record = response.record
-            when (val routeResult = record.exerciseRouteResult) {
-                is ExerciseRouteResult.Data -> routeResult.exerciseRoute
-                else -> null
-            }
+        val session = try {
+            healthConnectClient.readRecord(ExerciseSessionRecord::class, sessionId).record
         } catch (e: Exception) {
-            null
+            return@withContext null
         }
+
+        // Буфер: некоторые провайдеры пишут сэмплы на несколько секунд за пределами сессии
+        val buf = Duration.ofMinutes(2)
+        val start = session.startTime.minus(buf)
+        val end = session.endTime.plus(buf)
+
+        val hr = readAll(HeartRateRecord::class, start, end).flatMap { it.samples }
+        val speed = readAll(SpeedRecord::class, start, end).flatMap { it.samples }
+        val cadence = readAll(CadenceRecord::class, start, end).flatMap { it.samples }
+        val power = readAll(PowerRecord::class, start, end).flatMap { it.samples }
+        val distance = readAll(DistanceRecord::class, start, end)
+        val elev = readAll(ElevationGainedRecord::class, start, end)
+        val activeCal = readAll(ActiveCaloriesBurnedRecord::class, start, end)
+        val totalCal = readAll(TotalCaloriesBurnedRecord::class, start, end)
+        val steps = readAll(StepsRecord::class, start, end)
+
+        val route = when (val rr = session.exerciseRouteResult) {
+            is ExerciseRouteResult.Data -> rr.exerciseRoute
+            else -> null
+        }
+
+        SessionDetails(
+            id = session.metadata.id,
+            title = session.title ?: "Тип ${session.exerciseType}",
+            start = session.startTime,
+            end = session.endTime,
+            dataOriginPackage = session.metadata.dataOrigin.packageName,
+            routePoints = route?.route ?: emptyList(),
+            heartRateSamples = hr.size,
+            heartRateAvg = hr.takeIf { it.isNotEmpty() }?.map { it.beatsPerMinute }?.average()?.toInt(),
+            speedSamples = speed.size,
+            cadenceSamples = cadence.size,
+            cadenceAvg = cadence.takeIf { it.isNotEmpty() }?.map { it.cadence }?.average()?.toInt(),
+            powerSamples = power.size,
+            distanceMeters = distance.sumOf { it.distance.inMeters },
+            elevationGainMeters = elev.sumOf { it.elevation.inMeters },
+            activeCalories = activeCal.sumOf { it.energy.inKilocalories },
+            totalCalories = totalCal.sumOf { it.energy.inKilocalories },
+            steps = steps.sumOf { it.count },
+        )
     }
+
+    // ---------- Модели ----------
 
     data class WorkoutSummary(
         val id: String,
+        val title: String,
+        val exerciseType: Int,
         val startTime: String,
-        val exerciseType: String,
+        val startTimeMillis: Long,
+        val endTimeMillis: Long,
         val hasRoute: Boolean,
-        val startTimeMillis: Long
+        val routePointCount: Int,
+        val dataOriginPackage: String,
+    )
+
+    data class SessionDetails(
+        val id: String,
+        val title: String,
+        val start: Instant,
+        val end: Instant,
+        val dataOriginPackage: String,
+        val routePoints: List<ExerciseRoute.Location>,
+        val heartRateSamples: Int,
+        val heartRateAvg: Int?,
+        val speedSamples: Int,
+        val cadenceSamples: Int,
+        val cadenceAvg: Int?,
+        val powerSamples: Int,
+        val distanceMeters: Double,
+        val elevationGainMeters: Double,
+        val activeCalories: Double,
+        val totalCalories: Double,
+        val steps: Long,
     )
 }
