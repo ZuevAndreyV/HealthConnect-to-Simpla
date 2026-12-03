@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.health.connect.client.HealthConnectClient
 import com.example.healthconnectexporter.data.HealthConnectManager
 import com.example.healthconnectexporter.data.SimplaSender
+import com.example.healthconnectexporter.ui.ExplorerScreen
 import com.example.healthconnectexporter.ui.MainScreen
 
 class MainActivity : ComponentActivity() {
@@ -38,23 +39,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var grantedPermissions by remember { mutableStateOf(setOf<String>()) }
+            var showExplorer by remember { mutableStateOf(false) }
             val sdkStatus = HealthConnectClient.getSdkStatus(this)
-// внутри setContent { ... }
-var showExplorer by remember { mutableStateOf(false) }
 
-if (showExplorer) {
-    ExplorerScreen(
-        manager = healthConnectManager,
-        onBack = { showExplorer = false },
-    )
-} else {
-    MainScreen(
-        /* ... всё как было ... */
-        onOpenExplorer = { showExplorer = true },
-    )
-}
             val healthConnectPermissionLauncher = rememberLauncherForActivityResult(
-                contract = androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
+                contract = androidx.health.connect.client.PermissionController
+                    .createRequestPermissionResultContract(),
                 onResult = { granted ->
                     grantedPermissions = granted
                     if (granted.isEmpty()) {
@@ -74,48 +64,57 @@ if (showExplorer) {
                 }
             )
 
-            MainScreen(
-                sdkStatus = sdkStatus,
-                isHealthConnectAvailable = healthConnectManager.isAvailable,
-                grantedPermissions = grantedPermissions,
-                onRequestInstall = {
-                    try {
-                        startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("market://details?id=com.google.android.apps.healthdata")
+            if (showExplorer) {
+                ExplorerScreen(
+                    manager = healthConnectManager,
+                    onBack = { showExplorer = false },
+                )
+            } else {
+                MainScreen(
+                    sdkStatus = sdkStatus,
+                    isHealthConnectAvailable = healthConnectManager.isAvailable,
+                    grantedPermissions = grantedPermissions,
+                    onRequestInstall = {
+                        try {
+                            startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("market://details?id=com.google.android.apps.healthdata")
+                                )
                             )
-                        )
-                    } catch (e: ActivityNotFoundException) {
-                        startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")
+                        } catch (e: ActivityNotFoundException) {
+                            startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")
+                                )
                             )
-                        )
-                    }
-                },
-                onRequestPermissions = {
-                    try {
-                        healthConnectPermissionLauncher.launch(healthConnectManager.requiredPermissions)
-                    } catch (e: Exception) {
-                        Toast.makeText(
-                            this,
-                            "Ошибка: ${e.javaClass.simpleName} - ${e.message}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        openHealthConnectSettings()
-                    }
-                },
-                onRequestOpenSettings = { openHealthConnectSettings() },
-                healthConnectManager = healthConnectManager,
-                simplaSender = simplaSender
-            )
+                        }
+                    },
+                    onRequestPermissions = {
+                        try {
+                            healthConnectPermissionLauncher.launch(
+                                healthConnectManager.requiredPermissions
+                            )
+                        } catch (e: Exception) {
+                            Toast.makeText(
+                                this,
+                                "Ошибка: ${e.javaClass.simpleName} - ${e.message}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            openHealthConnectSettings()
+                        }
+                    },
+                    onRequestOpenSettings = { openHealthConnectSettings() },
+                    healthConnectManager = healthConnectManager,
+                    simplaSender = simplaSender,
+                    onOpenExplorer = { showExplorer = true },
+                )
+            }
         }
     }
 
     private fun openHealthConnectSettings() {
-        // Пробуем открыть Health Connect напрямую
         val candidates = listOf(
             "com.google.android.apps.healthdata",
             "com.samsung.android.healthconnect.controller"
@@ -132,7 +131,6 @@ if (showExplorer) {
                 // Пробуем следующий пакет
             }
         }
-        // Если не получилось — открываем Play Store на Health Connect
         try {
             startActivity(
                 Intent(
