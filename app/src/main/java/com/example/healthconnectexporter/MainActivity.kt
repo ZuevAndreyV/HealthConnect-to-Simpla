@@ -8,16 +8,24 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.*
-import androidx.health.connect.client.HealthConnectClient
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.lifecycleScope
 import com.example.healthconnectexporter.data.HealthConnectManager
 import com.example.healthconnectexporter.data.SimplaSender
 import com.example.healthconnectexporter.ui.ExplorerScreen
 import com.example.healthconnectexporter.ui.MainScreen
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
     private lateinit var healthConnectManager: HealthConnectManager
     private lateinit var simplaSender: SimplaSender
+
+    /** Реально выданные разрешения. Обновляются в onResume и после каждого запроса. */
+    private val grantedPermissions = mutableStateOf<Set<String>>(emptySet())
+    private val showExplorer = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,125 +33,172 @@ class MainActivity : ComponentActivity() {
         healthConnectManager = HealthConnectManager(this)
         simplaSender = SimplaSender(this, healthConnectManager)
 
-        // ВАЖНО: Принудительно инициализируем HealthConnectClient при каждом запуске.
-        // Без этого Health Connect не увидит приложение в списке "Данные и доступ".
-        try {
-            val status = HealthConnectClient.getSdkStatus(this)
-            if (status == HealthConnectClient.SDK_AVAILABLE ||
-                status == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) {
-                HealthConnectClient.getOrCreate(this)
-            }
-        } catch (e: Exception) {
-            // Игнорируем — это нормально, если Health Connect ещё не полностью настроен
-        }
+        // Никакой "принудительной инициализации" клиента не требуется:
+        // в списке Health Connect приложение появляется по объявленным uses-permission.
 
         setContent {
-            var grantedPermissions by remember { mutableStateOf(setOf<String>()) }
-            var showExplorer by remember { mutableStateOf(false) }
-            val sdkStatus = HealthConnectClient.getSdkStatus(this)
+            val granted by grantedPermissions
+            val explorer by showExplorer
+            val sdkStatus = healthConnectManager.sdkStatus
 
-            val healthConnectPermissionLauncher = rememberLauncherForActivityResult(
-                contract = androidx.health.connect.client.PermissionController
-                    .createRequestPermissionResultContract(),
-                onResult = { granted ->
-                    grantedPermissions = granted
-                    if (granted.isEmpty()) {
-                        Toast.makeText(
-                            this,
-                            "Разрешения не выданы. Открываю настройки Health Connect...",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        openHealthConnectSettings()
+            val corePermissionLauncher = rememberLauncherForActivityResult(
+                contract = PermissionController.createRequestPermissionResultContract(),
+                onResult = { result ->
+                    refreshGrantedPermissions()
+                    if (result.isEmpty()) {
+                        toast("Разрешения не выданы. Выдайте их в Health Connect вручную.")
                     } else {
-                        Toast.makeText(
-                            this,
-                            "Успешно! Получено разрешений: ${granted.size}",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        toast("Выдано разрешений: ${result.size}")
                     }
                 }
             )
 
-            if (showExplorer) {
+            // Маршруты запрашиваем ОТДЕЛЬНО: если провайдер не поддерживает
+            // это разрешение, основной доступ всё равно будет получен.
+            val routePermissionLauncher = rememberLauncherForActivityResult(
+                contract = PermissionController.createRequestPermissionResultContract(),
+                onResult = { result ->
+                    refreshGrantedPermissions()
+                    if (result.isEmpty()) {
+                        toast("Доступ к GPS-маршрутам не выдан. Тренировки будут читаться без трека.")
+                    } else {
+                        toast("Доступ к GPS-маршрутам получен")
+                    }
+                }
+            )
+
+            if (explorer) {
                 ExplorerScreen(
                     manager = healthConnectManager,
-                    onBack = { showExplorer = false },
+                    onBack = { showExplorer.value = false },
                 )
             } else {
                 MainScreen(
                     sdkStatus = sdkStatus,
                     isHealthConnectAvailable = healthConnectManager.isAvailable,
-                    grantedPermissions = grantedPermissions,
-                    onRequestInstall = {
-                        try {
-                            startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("market://details?id=com.google.android.apps.healthdata")
-                                )
-                            )
-                        } catch (e: ActivityNotFoundException) {
-                            startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")
-                                )
-                            )
+                    grantedPermissions = granted,
+                    onRequestInstall = { openHealthConnectStore() },
+                    onRequestPermissions = {
+                        if (!healthConnectManager.isAvailable) {
+                            toast("Health Connect недоступен. Установите или обновите его.")
+                            openHealthConnectStore()
+                        } else {
+                            try {
+                                corePermissionLauncher.launch(healthConnectManager.corePermissions)
+                            } catch (e: Exception) {
+                                toast("Ошибка запроса: ${e.javaClass.simpleName} - ${e.message}")
+                                openHealthConnectSettings()
+                            }
                         }
                     },
-                    onRequestPermissions = {
+                    onRequestRoutePermissions = {
                         try {
-                            healthConnectPermissionLauncher.launch(
-                                healthConnectManager.requiredPermissions
-                            )
+                            routePermissionLauncher.launch(healthConnectManager.routePermissions)
                         } catch (e: Exception) {
-                            Toast.makeText(
-                                this,
-                                "Ошибка: ${e.javaClass.simpleName} - ${e.message}",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            openHealthConnectSettings()
+                            toast(
+                                "Это устройство/версия Health Connect не поддерживает " +
+                                    "разрешение на маршруты: ${e.javaClass.simpleName}"
+                            )
                         }
                     },
                     onRequestOpenSettings = { openHealthConnectSettings() },
                     healthConnectManager = healthConnectManager,
                     simplaSender = simplaSender,
-                    onOpenExplorer = { showExplorer = true },
+                    onOpenExplorer = { showExplorer.value = true },
                 )
             }
         }
     }
 
-    private fun openHealthConnectSettings() {
-        val candidates = listOf(
-            "com.google.android.apps.healthdata",
-            "com.samsung.android.healthconnect.controller"
-        )
-        for (pkg in candidates) {
-            try {
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setClassName(pkg, "$pkg.ui.PermissionsActivity")
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                startActivity(intent)
-                return
+    override fun onResume() {
+        super.onResume()
+        // Пользователь мог выдать/отозвать доступ в настройках Health Connect.
+        refreshGrantedPermissions()
+    }
+
+    private fun refreshGrantedPermissions() {
+        if (!::healthConnectManager.isInitialized) return
+        if (!healthConnectManager.isAvailable) {
+            grantedPermissions.value = emptySet()
+            return
+        }
+        lifecycleScope.launch {
+            grantedPermissions.value = try {
+                healthConnectManager.getGrantedPermissions()
             } catch (e: Exception) {
-                // Пробуем следующий пакет
+                emptySet()
             }
         }
+    }
+
+    /** Настройки Health Connect: системный интент → приложение HC → Play Store. */
+    private fun openHealthConnectSettings() {
+        // 1. Штатный интент (Android 14+ открывает системный раздел,
+        //    Android 13- — приложение Health Connect).
         try {
             startActivity(
-                Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("market://details?id=com.google.android.apps.healthdata")
-                )
+                Intent(ACTION_HEALTH_CONNECT_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
+            return
         } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "Откройте 'Здоровье и спорт' вручную и найдите наше приложение",
-                Toast.LENGTH_LONG
-            ).show()
+            // идём дальше
         }
+
+        // 2. Запуск самого приложения Health Connect.
+        for (pkg in listOf(HC_PACKAGE_GOOGLE, HC_PACKAGE_SAMSUNG, HC_PACKAGE_SYSTEM)) {
+            try {
+                val launch = packageManager.getLaunchIntentForPackage(pkg)
+                if (launch != null) {
+                    startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    return
+                }
+            } catch (e: Exception) {
+                // пробуем следующий пакет
+            }
+        }
+
+        // 3. Последний шанс — Play Store.
+        if (!openHealthConnectStore()) {
+            toast("Откройте настройки Health Connect вручную: Настройки → Здоровье и спорт")
+        }
+    }
+
+    private fun openHealthConnectStore(): Boolean {
+        return try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$HC_PACKAGE_GOOGLE"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        } catch (e: ActivityNotFoundException) {
+            try {
+                startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://play.google.com/store/apps/details?id=$HC_PACKAGE_GOOGLE")
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                true
+            } catch (e2: Exception) {
+                false
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun toast(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+    }
+
+    companion object {
+        // Строкой, чтобы не зависеть от наличия константы в конкретной версии клиента.
+        private const val ACTION_HEALTH_CONNECT_SETTINGS =
+            "android.health.connect.action.HEALTH_CONNECT_SETTINGS"
+
+        private const val HC_PACKAGE_GOOGLE = "com.google.android.apps.healthdata"
+        private const val HC_PACKAGE_SAMSUNG = "com.samsung.android.healthconnect.controller"
+        private const val HC_PACKAGE_SYSTEM = "com.android.healthconnect.controller"
     }
 }
