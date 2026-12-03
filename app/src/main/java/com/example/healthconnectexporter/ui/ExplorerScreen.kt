@@ -1,5 +1,6 @@
 package com.example.healthconnectexporter.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -9,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.example.healthconnectexporter.data.HealthConnectManager
@@ -23,6 +25,7 @@ fun ExplorerScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var loading by remember { mutableStateOf(true) }
     var granted by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sessions by remember { mutableStateOf<List<WorkoutSummary>>(emptyList()) }
@@ -47,13 +50,9 @@ fun ExplorerScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Explorer") },
-                navigationIcon = {
-                    TextButton(onClick = onBack) { Text("←") }
-                },
+                navigationIcon = { TextButton(onClick = onBack) { Text("←") } },
                 actions = {
-                    TextButton(onClick = { scope.launch { reload() } }) {
-                        Text("Обновить")
-                    }
+                    TextButton(onClick = { scope.launch { reload() } }) { Text("Обновить") }
                 }
             )
         }
@@ -80,31 +79,52 @@ fun ExplorerScreen(
                     SectionTitle("1. SDK и разрешения")
                     Text("SDK status: ${manager.sdkStatus} (3 = AVAILABLE)")
                     Spacer(Modifier.height(8.dp))
-                    val missing = manager.requiredPermissions - granted
+
+                    val missingCore = manager.corePermissions - granted
+                    val missingRoute = manager.routePermissions - granted
+
                     Text("Выдано: ${granted.size} / ${manager.requiredPermissions.size}")
-                    if (missing.isEmpty()) {
+
+                    if (missingCore.isEmpty()) {
                         Text(
-                            "✅ Все нужные разрешения выданы",
+                            "✅ Все базовые разрешения выданы",
                             color = MaterialTheme.colorScheme.primary
                         )
                     } else {
                         Text(
-                            "⚠️ Не хватает ${missing.size}:",
+                            "⚠️ Не хватает базовых: ${missingCore.size}",
                             color = MaterialTheme.colorScheme.error
                         )
-                        missing.forEach {
+                        missingCore.forEach {
                             Text(
                                 "  • ${it.substringAfterLast('.')}",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
+
+                    Spacer(Modifier.height(4.dp))
+                    if (missingRoute.isEmpty()) {
+                        Text(
+                            "✅ Разрешение на GPS-маршруты выдано",
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Text(
+                            "ℹ️ GPS-маршруты: разрешение не выдано или не поддерживается " +
+                                "этой версией Health Connect. Тренировки читаются и без него.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
 
                 item {
                     SectionTitle("2. Тренировки в Health Connect (${sessions.size})")
                     if (sessions.isEmpty()) {
-                        Text("Пусто. См. блок «Если данных нет» в чате.")
+                        Text(
+                            "Пусто за последние 90 дней. Проверьте: выдано ли READ_EXERCISE, " +
+                                "и пишет ли ваше приложение-источник тренировки именно в Health Connect."
+                        )
                     }
                 }
 
@@ -122,14 +142,31 @@ fun ExplorerScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Badge(if (s.hasRoute) "GPS ✓ (${s.routePointCount})" else "GPS ✗")
-                                Badge("${(s.endTimeMillis - s.startTimeMillis) / 60000} мин")
+                                InfoBadge(if (s.hasRoute) "GPS ✓ (${s.routePointCount})" else "GPS ✗")
+                                InfoBadge("${(s.endTimeMillis - s.startTimeMillis) / 60000} мин")
                             }
                             Spacer(Modifier.height(8.dp))
                             OutlinedButton(
                                 onClick = {
                                     scope.launch {
-                                        selected = manager.getSessionDetails(s.id)
+                                        try {
+                                            val details = manager.getSessionDetails(s.id)
+                                            if (details == null) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Не удалось прочитать сессию (нет разрешения?)",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            } else {
+                                                selected = details
+                                            }
+                                        } catch (e: Exception) {
+                                            Toast.makeText(
+                                                context,
+                                                "${e.javaClass.simpleName}: ${e.message}",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
@@ -142,9 +179,9 @@ fun ExplorerScreen(
                     SectionTitle("3. Что смотреть")
                     Text(
                         "• source = com.google.android.apps.healthdata → данные пришли из Google Fit.\n" +
-                        "• GPS ✗ → либо провайдер не пишет маршруты в HC, либо не выдано READ_EXERCISE_ROUTES.\n" +
-                        "• Откройте детали: видно, какие типы сэмплов реально есть в окне сессии.\n" +
-                        "• Дубликаты от разных приложений HC иногда оставляет — это важно знать.",
+                            "• GPS ✗ → либо провайдер не пишет маршруты в HC, либо не выдано разрешение на маршруты.\n" +
+                            "• Откройте детали: видно, какие типы сэмплов реально есть в окне сессии.\n" +
+                            "• Дубликаты от разных приложений HC иногда оставляет — это важно знать.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -164,7 +201,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun Badge(text: String) {
+private fun InfoBadge(text: String) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = MaterialTheme.shapes.small,
