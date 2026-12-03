@@ -81,7 +81,7 @@ class HealthConnectManager(context: Context) {
     ): List<T> = withContext(Dispatchers.IO) {
         if (!isAvailable) return@withContext emptyList<T>()
 
-        // Нет разрешения — нет данных, но и geen краша: не бросаем SecurityException.
+        // Нет разрешения — нет данных, но и без краша: не бросаем SecurityException.
         val needed = HealthPermission.getReadPermission(clazz)
         if (needed !in getGrantedPermissions()) return@withContext emptyList<T>()
 
