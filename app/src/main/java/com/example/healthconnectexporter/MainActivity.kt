@@ -1,204 +1,251 @@
-package com.example.healthconnectexporter
+package com.example.healthconnectexporter.ui
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
-import android.os.Bundle
-import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.health.connect.client.PermissionController
-import androidx.lifecycle.lifecycleScope
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.HealthConnectClient
 import com.example.healthconnectexporter.data.HealthConnectManager
 import com.example.healthconnectexporter.data.SimplaSender
-import com.example.healthconnectexporter.ui.ExplorerScreen
-import com.example.healthconnectexporter.ui.MainScreen
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainScreen(
+    sdkStatus: Int,
+    isHealthConnectAvailable: Boolean,
+    grantedPermissions: Set<String>,
+    onRequestInstall: () -> Unit,
+    onRequestPermissions: () -> Unit,
+    onRequestRoutePermissions: () -> Unit,
+    onRequestOpenSettings: () -> Unit,
+    healthConnectManager: HealthConnectManager,
+    simplaSender: SimplaSender,
+    onOpenExplorer: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var workouts by remember { mutableStateOf<List<HealthConnectManager.WorkoutSummary>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
-    private lateinit var healthConnectManager: HealthConnectManager
-    private lateinit var simplaSender: SimplaSender
+    val coreGranted = healthConnectManager.corePermissions.all { it in grantedPermissions }
+    val routeGranted = healthConnectManager.routePermissions.all { it in grantedPermissions }
 
-    /** Реально выданные разрешения. Обновляются в onResume и после каждого запроса. */
-    private val grantedPermissions = mutableStateOf<Set<String>>(emptySet())
-    private val showExplorer = mutableStateOf(false)
+    suspend fun load() {
+        isLoading = true
+        error = null
+        try {
+            workouts = healthConnectManager.getRecentWorkouts()
+        } catch (e: Exception) {
+            error = "${e.javaClass.simpleName}: ${e.message}"
+        }
+        isLoading = false
+    }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    LaunchedEffect(coreGranted) {
+        if (coreGranted) load()
+    }
 
-        healthConnectManager = HealthConnectManager(this)
-        simplaSender = SimplaSender(this, healthConnectManager)
-
-        // Никакой "принудительной инициализации" клиента не требуется:
-        // в списке Health Connect приложение появляется по объявленным uses-permission.
-
-        setContent {
-            val granted by grantedPermissions
-            val explorer by showExplorer
-            val sdkStatus = healthConnectManager.sdkStatus
-
-            val corePermissionLauncher = rememberLauncherForActivityResult(
-                contract = PermissionController.createRequestPermissionResultContract(),
-                onResult = { result ->
-                    refreshGrantedPermissions()
-                    if (result.isEmpty()) {
-                        toast("Разрешения не выданы. Выдайте их в Health Connect вручную.")
-                    } else {
-                        toast("Выдано разрешений: ${result.size}")
-                    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Health Connect -> Simpla") },
+                actions = {
+                    TextButton(onClick = onOpenExplorer) { Text("🔍 Explorer") }
                 }
             )
-
-            // Маршруты запрашиваем ОТДЕЛЬНО: если провайдер не поддерживает
-            // это разрешение, основной доступ всё равно будет получен.
-            val routePermissionLauncher = rememberLauncherForActivityResult(
-                contract = PermissionController.createRequestPermissionResultContract(),
-                onResult = { result ->
-                    refreshGrantedPermissions()
-                    if (result.isEmpty()) {
-                        toast("Доступ к GPS-маршрутам не выдан. Тренировки будут читаться без трека.")
-                    } else {
-                        toast("Доступ к GPS-маршрутам получен")
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            when (sdkStatus) {
+                HealthConnectClient.SDK_UNAVAILABLE -> {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                "Health Connect недоступен",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                "На Android 13 и ниже установите приложение Health Connect " +
+                                    "(«Здоровье и спорт») от Google. На Android 14+ оно встроено в систему."
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = onRequestInstall) { Text("Установить Health Connect") }
+                        }
                     }
                 }
-            )
 
-            if (explorer) {
-                ExplorerScreen(
-                    manager = healthConnectManager,
-                    onBack = { showExplorer.value = false },
-                )
-            } else {
-                MainScreen(
-                    sdkStatus = sdkStatus,
-                    isHealthConnectAvailable = healthConnectManager.isAvailable,
-                    grantedPermissions = granted,
-                    onRequestInstall = { openHealthConnectStore() },
-                    onRequestPermissions = {
-                        if (!healthConnectManager.isAvailable) {
-                            toast("Health Connect недоступен. Установите или обновите его.")
-                            openHealthConnectStore()
-                        } else {
-                            try {
-                                corePermissionLauncher.launch(healthConnectManager.corePermissions)
-                            } catch (e: Exception) {
-                                toast("Ошибка запроса: ${e.javaClass.simpleName} - ${e.message}")
-                                openHealthConnectSettings()
+                HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text("Требуется обновление", style = MaterialTheme.typography.titleMedium)
+                            Text("Обновите Health Connect в Play Store и вернитесь в приложение.")
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = onRequestInstall) { Text("Обновить Health Connect") }
+                        }
+                    }
+                }
+
+                else -> {
+                    if (!coreGranted) {
+                        val missing = healthConnectManager.corePermissions - grantedPermissions
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    "Требуется доступ к данным",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    "Health Connect доступен. Не хватает разрешений: " +
+                                        "${missing.size} из ${healthConnectManager.corePermissions.size}."
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(
+                                    onClick = onRequestPermissions,
+                                    enabled = isHealthConnectAvailable,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Запросить разрешения") }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = onRequestOpenSettings,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Открыть настройки Health Connect") }
                             }
                         }
-                    },
-                    onRequestRoutePermissions = {
-                        try {
-                            routePermissionLauncher.launch(healthConnectManager.routePermissions)
-                        } catch (e: Exception) {
-                            toast(
-                                "Это устройство/версия Health Connect не поддерживает " +
-                                    "разрешение на маршруты: ${e.javaClass.simpleName}"
-                            )
+                    } else {
+                        if (!routeGranted) {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                                )
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        "GPS-маршруты недоступны",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        "Тренировки читаются, но без GPS-трека. Разрешение на маршруты " +
+                                            "запрашивается отдельно."
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = onRequestRoutePermissions,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Разрешить чтение GPS-маршрутов") }
+                                }
+                            }
                         }
-                    },
-                    onRequestOpenSettings = { openHealthConnectSettings() },
-                    healthConnectManager = healthConnectManager,
-                    simplaSender = simplaSender,
-                    onOpenExplorer = { showExplorer.value = true },
-                )
-            }
-        }
-    }
 
-    override fun onResume() {
-        super.onResume()
-        // Пользователь мог выдать/отозвать доступ в настройках Health Connect.
-        refreshGrantedPermissions()
-    }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Последние тренировки", style = MaterialTheme.typography.titleLarge)
+                            Button(
+                                enabled = !isLoading,
+                                onClick = { scope.launch { load() } }
+                            ) { Text("Обновить") }
+                        }
 
-    private fun refreshGrantedPermissions() {
-        if (!::healthConnectManager.isInitialized) return
-        if (!healthConnectManager.isAvailable) {
-            grantedPermissions.value = emptySet()
-            return
-        }
-        lifecycleScope.launch {
-            grantedPermissions.value = try {
-                healthConnectManager.getGrantedPermissions()
-            } catch (e: Exception) {
-                emptySet()
-            }
-        }
-    }
+                        error?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error)
+                        }
 
-    /** Настройки Health Connect: системный интент → приложение HC → Play Store. */
-    private fun openHealthConnectSettings() {
-        // 1. Штатный интент (Android 14+ открывает системный раздел,
-        //    Android 13- — приложение Health Connect).
-        try {
-            startActivity(
-                Intent(ACTION_HEALTH_CONNECT_SETTINGS)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            return
-        } catch (e: Exception) {
-            // идём дальше
-        }
+                        when {
+                            isLoading -> CircularProgressIndicator(
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            )
 
-        // 2. Запуск самого приложения Health Connect.
-        for (pkg in listOf(HC_PACKAGE_GOOGLE, HC_PACKAGE_SAMSUNG, HC_PACKAGE_SYSTEM)) {
-            try {
-                val launch = packageManager.getLaunchIntentForPackage(pkg)
-                if (launch != null) {
-                    startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    return
+                            workouts.isEmpty() -> Text(
+                                "Нет данных за последние 30 дней. Нажмите «Обновить» " +
+                                    "или проверьте Explorer — там видно источник данных."
+                            )
+
+                            else -> LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(workouts, key = { it.id }) { workout ->
+                                    WorkoutItem(
+                                        workout = workout,
+                                        onTestExport = { format ->
+                                            simplaSender.sendTestToSimpla(
+                                                workout.id,
+                                                format,
+                                                workout.title,
+                                                workout.startTimeMillis
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-            } catch (e: Exception) {
-                // пробуем следующий пакет
             }
         }
-
-        // 3. Последний шанс — Play Store.
-        if (!openHealthConnectStore()) {
-            toast("Откройте настройки Health Connect вручную: Настройки → Здоровье и спорт")
-        }
     }
+}
 
-    private fun openHealthConnectStore(): Boolean {
-        return try {
-            startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$HC_PACKAGE_GOOGLE"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            true
-        } catch (e: ActivityNotFoundException) {
-            try {
-                startActivity(
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("https://play.google.com/store/apps/details?id=$HC_PACKAGE_GOOGLE")
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+@Composable
+fun WorkoutItem(
+    workout: HealthConnectManager.WorkoutSummary,
+    onTestExport: (String) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(workout.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    workout.startTime,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                true
-            } catch (e2: Exception) {
-                false
             }
-        } catch (e: Exception) {
-            false
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("ID: ${workout.id}", style = MaterialTheme.typography.bodySmall)
+            Text("Источник: ${workout.dataOriginPackage}", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "GPS-трек: " + if (workout.hasRoute) "Да (${workout.routePointCount} точек)" else "Нет",
+                style = MaterialTheme.typography.bodySmall
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onTestExport("GPX") }, modifier = Modifier.weight(1f)) {
+                    Text("Тест GPX")
+                }
+                Button(onClick = { onTestExport("JSON") }, modifier = Modifier.weight(1f)) {
+                    Text("Тест JSON")
+                }
+            }
         }
-    }
-
-    private fun toast(text: String) {
-        Toast.makeText(this, text, Toast.LENGTH_LONG).show()
-    }
-
-    companion object {
-        // Строкой, чтобы не зависеть от наличия константы в конкретной версии клиента.
-        private const val ACTION_HEALTH_CONNECT_SETTINGS =
-            "android.health.connect.action.HEALTH_CONNECT_SETTINGS"
-
-        private const val HC_PACKAGE_GOOGLE = "com.google.android.apps.healthdata"
-        private const val HC_PACKAGE_SAMSUNG = "com.samsung.android.healthconnect.controller"
-        private const val HC_PACKAGE_SYSTEM = "com.android.healthconnect.controller"
     }
 }
